@@ -921,6 +921,27 @@ def halaman_batch() -> None:
 # --------------------------------------------------------------------------- #
 # Halaman 3: Riwayat
 # --------------------------------------------------------------------------- #
+FILE_RIWAYAT_HAPUS = Path(cc.DATA_DIR) / "riwayat_dihapus.json"
+
+
+def riwayat_terhapus() -> list[str]:
+    try:
+        return json.loads(FILE_RIWAYAT_HAPUS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def kunci_riwayat(r) -> str:
+    return f"{r['id_pesanan']}|{r['timestamp']}"
+
+
+def hapus_riwayat(r) -> None:
+    """Sembunyikan satu pesanan dari Riwayat. Data di database tetap ada, jadi nomornya tidak dipakai ulang."""
+    FILE_RIWAYAT_HAPUS.parent.mkdir(parents=True, exist_ok=True)
+    isi = riwayat_terhapus() + [kunci_riwayat(r)]
+    FILE_RIWAYAT_HAPUS.write_text(json.dumps(isi, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def halaman_riwayat() -> None:
     tampilkan_peringatan()
     hint("Cari pesanan lama dan cetak ulang dokumennya kapan saja.")
@@ -935,6 +956,9 @@ def halaman_riwayat() -> None:
         st.rerun()
 
     df = DB.get_all()
+    if not df.empty:
+        terhapus = set(riwayat_terhapus())
+        df = df[~df.apply(lambda r: kunci_riwayat(r) in terhapus, axis=1)]
     if df.empty:
         st.info("Belum ada pesanan tersimpan.")
         return
@@ -947,13 +971,21 @@ def halaman_riwayat() -> None:
     st.caption(f"{len(df)} pesanan • sumber data: {DB.mode}")
     tampil = ["timestamp", "id_pesanan", "perusahaan", "nama_mi", "tanggal_sp", "qty_paket", "total_harga", "no_sp"]
     ev = st.dataframe(df[tampil], hide_index=True, width="stretch", on_select="rerun",
-                      selection_mode="single-row", key="tabel_riwayat")
+                      selection_mode="single-row", key=f"tabel_riwayat_{st.session_state.get('versi_riwayat', 0)}")
     idx = ev.selection.rows if ev and ev.selection else []
     if not idx:
-        st.info("Pilih satu baris pada tabel untuk mencetak ulang dokumen.")
+        st.info("Pilih satu baris pada tabel untuk mencetak ulang atau menghapus.")
         return
     rec = df.iloc[idx[0]].to_dict()
-    judul(f"Cetak ulang {esc(str(rec['id_pesanan']))} — {esc(str(rec['nama_mi']))}")
+    judul(f"{esc(str(rec['id_pesanan']))} — {esc(str(rec['nama_mi']))}")
+    kunci = kunci_riwayat(rec)
+    yakin = st.checkbox("Saya yakin ingin menghapus pesanan ini dari riwayat", key=f"yakin_{kunci}")
+    if st.button("Hapus dari riwayat", key=f"hapus_{kunci}", disabled=not yakin):
+        hapus_riwayat(rec)
+        st.session_state.pop("reprint", None)
+        st.session_state["versi_riwayat"] = st.session_state.get("versi_riwayat", 0) + 1  # kosongkan pilihan tabel
+        st.session_state["flash"] = f"Pesanan {rec['id_pesanan']} dihapus dari riwayat."
+        st.rerun()
     if rec["perusahaan"] not in COMPANIES:
         st.error(f"Perusahaan “{rec['perusahaan']}” tidak ada lagi di konfigurasi.")
         return
