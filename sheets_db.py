@@ -1,0 +1,129 @@
+"""Backend data & penomoran otomatis.
+
+* SheetsDB  : Google Sheets via gspread + Service Account (st.secrets) -> mode produksi.
+* LocalDB   : CSV lokal (data/orders_local.csv) -> hanya cadangan untuk uji coba bila
+              kredensial Google belum diisi. Antarmukanya identik.
+"""
+from __future__ import annotations
+
+import re
+import threading
+from pathlib import Path
+
+import pandas as pd
+
+from order_logic import COLUMNS
+
+_LOCK = threading.Lock()
+SEQ_RE = re.compile(r"^SP(\d+)$", re.IGNORECASE)
+
+
+class NomorBentrok(Exception):
+    """Nomor yang akan disimpan sudah dipakai (mis. user lain menyimpan lebih dulu)."""
+
+
+def _max_seq(ids) -> int:
+    nums = [int(m.group(1)) for i in ids if (m := SEQ_RE.match(str(i).strip()))]
+    return max(nums, default=0)
+
+
+# --------------------------------------------------------------------------- #
+class SheetsDB:
+    mode = "Google Sheets"
+
+    def __init__(self, service_account_info: dict, spreadsheet_id: str, worksheet: str = "Orders"):
+        import gspread
+
+        gc = gspread.service_account_from_dict(service_account_info)
+        self.sh = gc.open_by_key(spreadsheet_id)
+        try:
+            self.ws = self.sh.worksheet(worksheet)
+        except gspread.WorksheetNotFound:
+            self.ws = self.sh.add_worksheet(title=worksheet, rows=1000, cols=len(COLUMNS) + 2)
+        self._ensure_header()
+
+    def _ensure_header(self) -> None:
+        header = self.ws.row_values(1)
+        if not header:
+            self.ws.update(range_name="A1", values=[COLUMNS])
+            self.header = list(COLUMNS)
+            return
+        missing = [c for c in COLUMNS if c not in header]
+        if missing:  # tambahkan kolom baru di kanan, data lama tidak disentuh
+            header = header + missing
+            if len(header) > self.ws.col_count:
+                self.ws.add_cols(len(header) - self.ws.col_count)
+            self.ws.update(range_name="A1", values=[header])
+        self.header = header
+
+    # -- baca ---------------------------------------------------------------
+    def _ids(self) -> list[str]:
+        col = self.header.index("id_pesanan") + 1
+        return self.ws.col_values(col)[1:]
+
+    def next_sequence(self) -> int:
+        return _max_seq(self._ids()) + 1
+
+    def get_all(self) -> pd.DataFrame:
+        values = self.ws.get_all_values()
+        if len(values) <= 1:
+            return pd.DataFrame(columns=COLUMNS)
+        df = pd.DataFrame(values[1:], columns=values[0]).astype(str)
+        for c in COLUMNS:
+            if c not in df:
+                df[c] = ""
+        return df[COLUMNS + [c for c in df.columns if c not in COLUMNS]]
+
+    # -- tulis --------------------------------------------------------------
+    def append(self, records: list[dict]) -> None:
+        with _LOCK:
+            existing = {str(i).strip().upper() for i in self._ids()}
+            bentrok = [r["id_pesanan"] for r in records if r["id_pesanan"].upper() in existing]
+            if bentrok:
+                raise NomorBentrok(", ".join(bentrok))
+            rows = [[str(r.get(col, "")) for col in self.header] for r in records]
+            self.ws.append_rows(rows, value_input_option="RAW")
+
+
+# --------------------------------------------------------------------------- #
+class LocalDB:
+    mode = "Lokal (CSV) — hanya uji coba"
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(exist_ok=True)
+        if not self.path.exists():
+            pd.DataFrame(columns=COLUMNS).to_csv(self.path, index=False)
+
+    def get_all(self) -> pd.DataFrame:
+        df = pd.read_csv(self.path, dtype=str, keep_default_na=False)
+        for c in COLUMNS:
+            if c not in df:
+                df[c] = ""
+        return df[COLUMNS]
+
+    def next_sequence(self) -> int:
+        return _max_seq(self.get_all()["id_pesanan"]) + 1
+
+    def append(self, records: list[dict]) -> None:
+        with _LOCK:
+            df = self.get_all()
+            existing = {i.upper() for i in df["id_pesanan"]}
+            bentrok = [r["id_pesanan"] for r in records if r["id_pesanan"].upper() in existing]
+            if bentrok:
+                raise NomorBentrok(", ".join(bentrok))
+            new = pd.DataFrame([{c: str(r.get(c, "")) for c in COLUMNS} for r in records])
+            pd.concat([df, new], ignore_index=True).to_csv(self.path, index=False)
+
+
+# --------------------------------------------------------------------------- #
+def get_db(secrets, data_dir: Path):
+    """Pilih backend. `secrets` = st.secrets (atau dict)."""
+    try:
+        sa = secrets.get("gcp_service_account") if hasattr(secrets, "get") else None
+        sheets = secrets.get("sheets", {}) if hasattr(secrets, "get") else {}
+    except Exception:  # secrets.toml tidak ada
+        sa, sheets = None, {}
+    if sa and sheets and sheets.get("spreadsheet_id"):
+        return SheetsDB(dict(sa), sheets["spreadsheet_id"], sheets.get("worksheet", "Orders"))
+    return LocalDB(Path(data_dir) / "orders_local.csv")

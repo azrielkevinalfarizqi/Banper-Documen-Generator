@@ -1,0 +1,13 @@
+streamlit>=1.68
+docxtpl>=0.19
+python-docx>=1.1
+gspread>=6.1
+google-auth>=2.30
+pandas>=2.2
+openpyxl>=3.1
+num2words>=0.5.13
+pymupdf>=1.24
+numpy>=1.26
+# Hanya dipakai di Windows lokal (butuh Microsoft Word) bila LibreOffice tidak terpasang:
+docx2pdf>=0.1.8; sys_platform == "win32"
+pywin32>=306; sys_platform == "win32"
