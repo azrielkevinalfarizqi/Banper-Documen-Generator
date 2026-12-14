@@ -1,4 +1,4 @@
-"""Generator Dokumen Pengadaan (SP, SHP, BAST, Invoice, Kuitansi) multi-perusahaan.
+"""Generator Dokumen Pengadaan (SP, SHP, BAST, BAP, Invoice, Kuitansi) multi-perusahaan.
 
 Jalankan:  streamlit run app.py
 """
@@ -113,7 +113,7 @@ def hero_global() -> None:
     html("""
 <div class="hero">
 <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8M8 9h2"/></svg></div>
-<div><h1>Generator Dokumen Pengadaan</h1><span>SP • SHP • BAST • Invoice • Kuitansi — Banper Menulis Siswa Kelas I dan II MI</span></div>
+<div><h1>Generator Dokumen Pengadaan</h1><span>SP • SHP • BAST • BAP • Invoice • Kuitansi — Banper Menulis Siswa Kelas I dan II MI</span></div>
 </div>""")
 
 
@@ -255,11 +255,11 @@ def seq_preview() -> int:
 # Helper
 # --------------------------------------------------------------------------- #
 def generate_files(record: dict, with_docx: bool = True, gabung: bool = True) -> dict[str, bytes]:
-    """Render 5 dokumen (SP, SHP, BAST, INV, KUI) -> {nama_file: bytes}. Melempar exception bila gagal."""
+    """Render 6 dokumen (SP, SHP, BAST, BAP, INV, KUI) -> {nama_file: bytes}. Melempar exception bila gagal."""
     ctx = build_context(record)
     kode_list = list(cc.DOKUMEN)
     docx_list = [de.render_docx(cc.template_path(record["perusahaan"], k), ctx) for k in kode_list]
-    pdfs = de.docx_to_pdfs(docx_list)  # satu kali jalan LibreOffice untuk kelima dokumen
+    pdfs = de.docx_to_pdfs(docx_list)  # satu kali jalan LibreOffice untuk semua dokumen
     out: dict[str, bytes] = {}
     for k, d, pdf in zip(kode_list, docx_list, pdfs):
         base = ol.nama_file(record, k)
@@ -273,7 +273,7 @@ def generate_files(record: dict, with_docx: bool = True, gabung: bool = True) ->
 
 @st.cache_data(show_spinner="Memperbarui preview…", max_entries=60)
 def preview_images(record_json: str, jenis: str) -> list[bytes]:
-    """Render SATU dokumen (SP/SHP/BAST/INV/KUI) menjadi gambar per halaman."""
+    """Render SATU dokumen (SP/SHP/BAST/BAP/INV/KUI) menjadi gambar per halaman."""
     import pymupdf
 
     record = json.loads(record_json)
@@ -349,7 +349,7 @@ def tombol_unduh(files: dict[str, bytes], key: str) -> None:
             col.download_button(label, b, file_name=n, mime=mime, key=f"{key}_{tipe}", width="stretch")
 
 
-DOK_PREVIEW = {"Surat Pesanan": "SP", "SHP": "SHP", "BAST": "BAST", "Invoice": "INV", "Kuitansi": "KUI"}
+DOK_PREVIEW = {"Surat Pesanan": "SP", "SHP": "SHP", "BAST": "BAST", "BAP": "BAP", "Invoice": "INV", "Kuitansi": "KUI"}
 
 
 def segmen(label: str, opsi: list[str], key: str) -> str:
@@ -451,7 +451,7 @@ def panel_hasil() -> None:
 # --------------------------------------------------------------------------- #
 # Tambah / kelola perusahaan
 # --------------------------------------------------------------------------- #
-TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ no_shp }}` `{{ no_bast }}` `{{ no_inv }}` `{{ no_kui }}`
+TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ no_shp }}` `{{ no_bast }}` `{{ no_bap }}` `{{ no_inv }}` `{{ no_kui }}`
 `{{ tanggal_sp }}` `{{ tanggal_nego }}` `{{ waktu_pengerjaan }}` `{{ waktu_penyelesaian }}` `{{ qty_paket }}`
 `{{ harga_satuan }}` `{{ total_harga }}` `{{ terbilang }}` `{{ nama_kepala_mi }}` `{{ nip_kepala_mi }}`
 `{{ alamat_mi }}` `{{ telp_mi }}` `{{ kota_mi }}` `{{ npsn_mi }}`
@@ -459,7 +459,7 @@ TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ 
 **Perusahaan:** `{{ nama_perusahaan }}` `{{ alamat_perusahaan }}` `{{ telp_perusahaan }}` `{{ npwp_perusahaan }}`
 `{{ nama_direktur }}` `{{ jabatan_direktur }}` (+ varian `_upper`)
 
-**BAST:** `{{ hari_terima }}` `{{ tgl_terima_dd }}` `{{ bulan_terima }}` `{{ tahun_terima }}` `{{ tanggal_pesan_num }}`
+**BAST & BAP:** `{{ hari_terima }}` `{{ tgl_terima_dd }}` `{{ bulan_terima }}` `{{ tahun_terima }}` `{{ tanggal_pesan_num }}`
 `{{ tanggal_terima_num }}` `{{ tempat_tanggal_bast }}`  •  **SHP:** `{{ hari_shp }}` `{{ tgl_shp_dd }}` `{{ bulan_shp }}`
 `{{ tahun_shp }}` `{{ tanggal_sp_hari }}` `{{ tahun_sp }}` `{{ tempat_tanggal_shp }}`
 
@@ -483,7 +483,7 @@ def _validasi_docx(file, label: str) -> None:
 def pasang_template(nama: str, mode: str, kop_file, doc_files: dict | None = None) -> str:
     """Simpan & validasi template perusahaan `nama` (harus sudah terdaftar di COMPANIES).
 
-    mode "kop"    : kop diunggah -> kelima dokumen dibuat otomatis di atasnya.
+    mode "kop"    : kop diunggah -> semua dokumen dibuat otomatis di atasnya.
     mode "sendiri": dokumen yang diunggah dipakai apa adanya; sisanya dibuat dari kop yang ada.
     Mengembalikan pesan sukses; raise ValueError bila gagal.
     """
@@ -554,7 +554,7 @@ def form_template_upload(nama: str, key: str) -> tuple[str, object, dict]:
         kop = st.file_uploader("Kop surat (.docx) — halaman kosong yang berisi kop/header perusahaan", type=["docx"],
                                key=f"kop_{key}")
         st.caption("Sama seperti file `korp_surat_*.docx`. Area kop dideteksi otomatis, lalu Surat Pesanan, SHP, "
-                   "BAST, Invoice, dan Kuitansi disusun di bawahnya.")
+                   "BAST, BAP, Invoice, dan Kuitansi disusun di bawahnya.")
     else:
         mode = "sendiri"
         st.caption("Unggah hanya dokumen yang ingin Anda ganti. Yang tidak diunggah dibuat otomatis dari kop surat.")
@@ -577,7 +577,7 @@ def form_tambah_perusahaan(key: str = "baru", select_key: str | None = None) -> 
     c3, c4 = st.columns(2)
     direktur = c3.text_input("Nama direktur (penandatangan penyedia)", key=f"d_{key}")
     jabatan = c4.text_input("Jabatan", value="Direktur", key=f"j_{key}")
-    alamat = st.text_input("Alamat perusahaan (untuk BAST & Invoice)", key=f"a_{key}")
+    alamat = st.text_input("Alamat perusahaan (untuk BAST, BAP & Invoice)", key=f"a_{key}")
     c5, c6, c7 = st.columns(3)
     telp = c5.text_input("No. telepon", key=f"t_{key}")
     npwp = c6.text_input("NPWP", key=f"w_{key}")

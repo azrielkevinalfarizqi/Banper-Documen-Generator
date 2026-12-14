@@ -15,7 +15,7 @@ from utils import (
 
 # Urutan kolom di worksheet "Orders" (= nama variabel tag Jinja2)
 COLUMNS = [
-    "timestamp", "id_pesanan", "perusahaan", "no_sp", "no_bast", "no_shp", "no_inv", "no_kui", "nama_mi",
+    "timestamp", "id_pesanan", "perusahaan", "no_sp", "no_bast", "no_bap", "no_shp", "no_inv", "no_kui", "nama_mi",
     "tanggal_sp", "tanggal_nego", "waktu_pengerjaan", "waktu_penyelesaian",
     "qty_paket", "harga_satuan", "total_harga", "terbilang",
     "nama_direktur", "nama_kepala_mi", "nip_kepala_mi",
@@ -46,7 +46,7 @@ def seq_dari_id(id_: str) -> int:
 
 
 def nomor_dokumen(jenis: str, seq: int, tgl: date, kode: str) -> str:
-    """jenis = SP/SHP/BAST/INV/KUI -> '001/INV/SP001/SKS/XII/2026'."""
+    """jenis = SP/SHP/BAST/BAP/INV/KUI -> '001/INV/SP001/SKS/XII/2026'."""
     return f"{seq:03d}/{jenis}/{id_pesanan(seq)}/{kode}/{bulan_romawi(tgl.month)}/{tgl.year}"
 
 
@@ -173,6 +173,7 @@ def buat_record(inp: dict, perusahaan: str, seq: int, now: datetime | None = Non
         "perusahaan": perusahaan,
         "no_sp": nomor_dokumen("SP", seq, tgl_sp, kode),
         "no_bast": nomor_dokumen("BAST", seq, tgl_sp, kode),
+        "no_bap": nomor_dokumen("BAP", seq, tgl_sp, kode),
         "no_shp": nomor_dokumen("SHP", seq, tgl_sp, kode),
         "no_inv": nomor_dokumen("INV", seq, tgl_sp, kode),
         "no_kui": nomor_dokumen("KUI", seq, tgl_sp, kode),
@@ -257,8 +258,9 @@ def build_context(record: dict) -> dict:
         "nama_perusahaan_upper": company.get("nama_resmi", "").upper(),
         "nama_direktur_upper": str(record.get("nama_direktur", "")).upper(),
         "jabatan_direktur_upper": company.get("jabatan", "Direktur").upper(),
-        # nomor (fallback utk data lama yang belum punya nomor SHP/INV/KUI)
+        # nomor (fallback utk data lama yang belum punya nomor SHP/BAP/INV/KUI)
         "no_shp": g("no_shp") or nomor_dokumen("SHP", seq, tgl_sp, kode),
+        "no_bap": g("no_bap") or nomor_dokumen("BAP", seq, tgl_sp, kode),
         "no_inv": g("no_inv") or nomor_dokumen("INV", seq, tgl_sp, kode),
         "no_kui": g("no_kui") or nomor_dokumen("KUI", seq, tgl_sp, kode),
         # BAST

@@ -45,6 +45,7 @@ DOKUMEN = {
     "SP": "Surat Pesanan",
     "SHP": "Surat Hasil Pemeriksaan",
     "BAST": "Berita Acara Serah Terima",
+    "BAP": "Berita Acara Pengiriman",
     "INV": "Invoice",
     "KUI": "Kuitansi",
 }
@@ -183,7 +184,7 @@ def delete_company(nama: str) -> None:
 
 
 def template_path(nama: str, kode: str) -> Path:
-    """Path template .docx untuk jenis dokumen `kode` (SP/SHP/BAST/INV/KUI)."""
+    """Path template .docx untuk jenis dokumen `kode` (SP/SHP/BAST/BAP/INV/KUI)."""
     return BASE_DIR / load_companies()[nama][f"{kode.lower()}_template"]
 
 
