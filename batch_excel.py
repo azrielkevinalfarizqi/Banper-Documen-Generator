@@ -32,6 +32,7 @@ KOLOM = [
     ("tanggal_terima", False, "Opsional. Tanggal barang diterima, juga dipakai sebagai tanggal BAP. "
                               "Kosong = sama dengan tanggal SP.", ""),
     ("npsn_mi", False, "Opsional. Dipakai di Invoice.", ""),
+    ("npwp_mi", False, "Opsional. NPWP madrasah, mis. 00.000.000.0-000.000.", ""),
     ("tanggal_shp", False, "Opsional. Kosong = tanggal barang diterima / tanggal SP.", ""),
     ("tanggal_invoice", False, "Opsional. Kosong = tanggal barang diterima / tanggal SP.", ""),
     ("tanggal_bayar", False, "Opsional. Kosong = Kuitansi berstatus 'Menunggu Pembayaran'.", ""),
@@ -42,11 +43,11 @@ KOLOM = [
 ]
 
 # Kolom yang sudah tidak ada di template, tetapi tetap dibaca bila masih ada di file Excel lama:
-#   tarif_pph22 (PPh tidak dicetak lagi), npwp_mi (tidak dipakai), batas_waktu_bayar (tidak dicetak),
+#   tarif_pph22 (PPh tidak dicetak lagi), batas_waktu_bayar (tidak dicetak),
 #   nama_bank_va / nomor_va (rekening diambil dari data perusahaan).
-KOLOM_LAMA = ["tarif_pph22", "npwp_mi", "batas_waktu_bayar", "nama_bank_va", "nomor_va"]
+KOLOM_LAMA = ["tarif_pph22", "batas_waktu_bayar", "nama_bank_va", "nomor_va"]
 KOLOM_TANGGAL = ["tanggal_sp", "tanggal_nego", "tanggal_terima", "tanggal_shp", "tanggal_invoice", "tanggal_bayar"]
-KOLOM_TEKS = ["nama_kepala_mi", "nip_kepala_mi", "alamat_mi", "telp_mi", "kota_mi", "npsn_mi"]
+KOLOM_TEKS = ["nama_kepala_mi", "nip_kepala_mi", "alamat_mi", "telp_mi", "kota_mi", "npsn_mi", "npwp_mi"]
 
 NAMA_KOLOM = [k[0] for k in KOLOM]
 
@@ -76,7 +77,8 @@ def make_template_bytes(nama_perusahaan: list[str]) -> bytes:
         ws.cell(row=2, column=i, value=contoh)
         ws.column_dimensions[get_column_letter(i)].width = max(16, len(nama) + 4)
     ws.freeze_panes = "A2"
-    for nama, lebar in (("nama_mi", 34), ("waktu_pengerjaan", 24), ("waktu_penyelesaian", 24), ("alamat_mi", 34)):
+    for nama, lebar in (("nama_mi", 34), ("waktu_pengerjaan", 24), ("waktu_penyelesaian", 24), ("alamat_mi", 34),
+                          ("npwp_mi", 24)):
         ws.column_dimensions[_huruf(nama)].width = lebar
     # kolom teks agar NIP / telepon tidak berubah jadi angka ilmiah
     for nama in KOLOM_TEKS:
