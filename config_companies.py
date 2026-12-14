@@ -45,7 +45,7 @@ DOKUMEN = {
     "SP": "Surat Pesanan",
     "SHP": "Surat Hasil Pemeriksaan",
     "BAST": "Berita Acara Serah Terima",
-    "INV": "Proforma Invoice",
+    "INV": "Invoice",
     "KUI": "Kuitansi",
 }
 
@@ -57,8 +57,8 @@ PERLU_DILENGKAPI = "-"  # penanda data yang belum diisi (bisa diedit di menu Kel
 # nama pendek yang sama persis dengan yang tampil di dropdown.
 # =========================================================================== #
 REKENING: dict[str, dict[str, str]] = {
-    "Ladang Artha Raya": {"bank": "", "no_rekening": ""},
-    "GKS":               {"bank": "", "no_rekening": ""},
+    "Ladang Artha Raya": {"bank": "BSI a.n. PT Ladang Artha Raya", "no_rekening": "7399314784"},
+    "GKS":               {"bank": "BSI a.n. CV Garuda Karya Surabaya", "no_rekening": "7399314873"},
     "Danadyaksa":        {"bank": "BSI a.n. CV Danadyaksa Wiratama", "no_rekening": "7399277487"},
     "Abyakta":           {"bank": "BSI a.n. CV Abyakta Bumi Perkasa", "no_rekening": "7399277536"},
 }

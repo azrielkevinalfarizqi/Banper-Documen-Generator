@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 
 from num2words import num2words
 
@@ -17,6 +18,12 @@ ROMAWI = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI",
 def format_ribuan(angka: int | float) -> str:
     """100000 -> '100.000' (pemisah ribuan titik)."""
     return f"{int(angka):,}".replace(",", ".")
+
+
+def format_rupiah_desimal(angka: int | float | Decimal) -> str:
+    """1234567 -> '1.234.567,00'; Decimal('90090.09') -> '90.090,09' (titik ribuan, koma desimal, 2 digit)."""
+    d = Decimal(str(angka)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return f"{d:,.2f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
 
 
 def parse_ribuan(teks: str | int | float) -> int:

@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 
 from docxtpl import RichText
 
 import config_companies as cc
 from utils import (
-    BULAN_ID, bulan_romawi, format_ribuan, hari_indonesia, parse_ribuan, parse_tanggal,
+    BULAN_ID, bulan_romawi, format_ribuan, format_rupiah_desimal, hari_indonesia, parse_ribuan, parse_tanggal,
     tanggal_indonesia, terbilang_rupiah,
 )
 
@@ -69,6 +70,36 @@ def hitung_pajak(total_barang: int, ongkir: int, kena_ppn: bool, tarif_pph: floa
         base=base, ppn=ppn, dpp_lain=dpp, pph=round(base * tarif_pph / 100),
         ong_base=o_base, ong_ppn=o_ppn, ong_dpp=o_dpp, ong_pph=round(o_base * tarif_pph / 100),
         grand=total_barang + ongkir,
+    )
+
+
+_SEN = Decimal("0.01")
+
+
+def _q(x: Decimal) -> Decimal:
+    return x.quantize(_SEN, rounding=ROUND_HALF_UP)
+
+
+def _pecah_desimal(nilai_incl: int, kena_ppn: bool) -> tuple[Decimal, Decimal, Decimal]:
+    """Versi 2 desimal dari _pecah (dipakai khusus tampilan Invoice): base + PPN selalu = nilai_incl."""
+    nilai = Decimal(nilai_incl)
+    if nilai <= 0:
+        return Decimal(0), Decimal(0), Decimal(0)
+    if not kena_ppn:
+        return nilai, Decimal(0), Decimal(0)
+    base = _q(nilai / Decimal("1.11"))
+    return base, nilai - base, _q(base * 11 / 12)
+
+
+def hitung_pajak_desimal(total_barang: int, ongkir: int, kena_ppn: bool, tarif_pph: float) -> dict:
+    """Sama dengan hitung_pajak, tetapi semua nilai berupa Decimal dengan 2 angka di belakang koma."""
+    tarif = Decimal(str(tarif_pph))
+    base, ppn, dpp = _pecah_desimal(total_barang, kena_ppn)
+    o_base, o_ppn, o_dpp = _pecah_desimal(ongkir, kena_ppn)
+    return dict(
+        base=base, ppn=ppn, dpp_lain=dpp, pph=_q(base * tarif / 100),
+        ong_base=o_base, ong_ppn=o_ppn, ong_dpp=o_dpp, ong_pph=_q(o_base * tarif / 100),
+        grand=Decimal(total_barang + ongkir),
     )
 
 
@@ -181,6 +212,11 @@ def _rp(n: int) -> str:
     return format_ribuan(n)
 
 
+def _rp2(n) -> str:
+    """Nominal Invoice: 2 angka di belakang koma, mis. '1.234.567,00'."""
+    return format_rupiah_desimal(n)
+
+
 def build_context(record: dict) -> dict:
     """Record (dari form / Sheets) -> context lengkap untuk docxtpl. Tahan terhadap data lama (kolom kosong)."""
     company = cc.load_companies().get(record.get("perusahaan"), {})
@@ -204,6 +240,9 @@ def build_context(record: dict) -> dict:
     tarif = _angka(g("tarif_pph22"), TARIF_PPH22_DEFAULT)
     pj = hitung_pajak(total, ongkir, kena, tarif)
     base_u = round(harga / 1.11) if kena and harga > 0 else harga
+    # Nominal Invoice (2 desimal)
+    pjd = hitung_pajak_desimal(total, ongkir, kena, tarif)
+    base_ud = _q(Decimal(harga) / Decimal("1.11")) if kena and harga > 0 else Decimal(harga)
     grand = pj["grand"]
 
     ctx = {k: ("" if record.get(k) is None else record.get(k)) for k in COLUMNS}
@@ -247,19 +286,21 @@ def build_context(record: dict) -> dict:
         "batas_waktu_bayar": g("batas_waktu_bayar", "-"),
         "metode_pengiriman": g("metode_pengiriman", METODE_KIRIM[0]),
         "catatan_pesanan": g("catatan_pesanan", "-"),
-        "harga_sblm_ppn_satuan": _rp(base_u),
-        "ppn_satuan": _rp(harga - base_u),
-        "total_sblm_ppn": _rp(pj["base"]),
-        "dpp_lain": _rp(pj["dpp_lain"]),
-        "ppn_total": _rp(pj["ppn"]),
-        "ong_dpp": _rp(pj["ong_dpp"]),
-        "ong_ppn": _rp(pj["ong_ppn"]),
-        "dpp_pph": _rp(pj["base"]),
-        "pph22": _rp(pj["pph"]),
-        "ong_dpp_pph": _rp(pj["ong_base"]),
-        "ong_pph22": _rp(pj["ong_pph"]),
+        "harga_sblm_ppn_satuan": _rp2(base_ud),
+        "harga_satuan_inv": _rp2(harga),
+        "total_harga_inv": _rp2(total),
+        "ppn_satuan": _rp2(Decimal(harga) - base_ud),
+        "total_sblm_ppn": _rp2(pjd["base"]),
+        "dpp_lain": _rp2(pjd["dpp_lain"]),
+        "ppn_total": _rp2(pjd["ppn"]),
+        "ong_dpp": _rp2(pjd["ong_dpp"]),
+        "ong_ppn": _rp2(pjd["ong_ppn"]),
+        "dpp_pph": _rp2(pjd["base"]),
+        "pph22": _rp2(pjd["pph"]),
+        "ong_dpp_pph": _rp2(pjd["ong_base"]),
+        "ong_pph22": _rp2(pjd["ong_pph"]),
         "ongkir_fmt": _rp(ongkir),
-        "grand_total": _rp(grand),
+        "grand_total": _rp2(grand),
         "grand_terbilang": terbilang_rupiah(grand),
         # Kuitansi
         "tanggal_bayar_num": tgl_bayar.strftime("%d/%m/%Y") if lunas else "-",

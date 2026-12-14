@@ -1,4 +1,4 @@
-"""Pembuat template SP & BAST (.docx) lengkap dengan tag Jinja2 ({{ ... }}).
+"""Pembuat template SP, SHP, BAST, BAP, Invoice & Kuitansi (.docx) lengkap dengan tag Jinja2 ({{ ... }}).
 
 Cara kerja:
   * Kop surat asli perusahaan (templates/kop/*.docx, berisi header/gambar kop) dipakai
@@ -556,7 +556,85 @@ def build_shp(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Proforma Invoice
+# Berita Acara Pengiriman (BAP)
+# --------------------------------------------------------------------------- #
+def build_bap(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
+    FONT, SZ = "Arial", sz
+    doc = _prepare_doc(kop_path, m, FONT, SZ)
+    wr = Writer(FONT, SZ)
+    W = _content_width_tw(m)
+
+    wr.p(doc, [("BERITA ACARA PENGIRIMAN", True)], align=CENTER, size=13)
+    wr.p(doc, "NO: {{ no_bap }}", align=CENTER, sa=8)
+    wr.p(doc, [("Pada hari ini, ", False),
+               ("{{ hari_terima }} tanggal {{ tgl_terima_dd }} bulan {{ bulan_terima }} tahun {{ tahun_terima }}", True),
+               (", sesuai dengan:", False)], sa=2)
+    _kv(doc, wr, W, [
+        ("Nomor Surat Pesanan", "{{ no_sp }}"),
+        ("Nama Pekerjaan", cc.NAMA_PAKET),
+        ("Tanggal Pemesanan", "{{ tanggal_pesan_num }}"),
+        ("Tanggal Pengiriman", "{{ tanggal_terima_num }}"),
+        ("Metode Pengiriman", "{{ metode_pengiriman }}"),
+    ], label_ratio=32, bold_value=True)
+
+    wr.p(doc, "Kami yang tercantum di bawah ini:", sb=6, sa=2)
+    _kv(doc, wr, W, [
+        ("1.  Nama", "{{ nama_direktur }}"),
+        ("      Jabatan", "{{ jabatan_direktur }}"),
+        ("      Nama Perusahaan", "{{ nama_perusahaan }}"),
+        ("      Alamat Perusahaan", "{{ alamat_perusahaan }}"),
+        ("      No. Telepon", "{{ telp_perusahaan }}"),
+    ], label_ratio=32, bold_value=True)
+    wr.p(doc, [("Sebagai pihak yang mengirimkan, selanjutnya disebut ", False), ("PIHAK PERTAMA", True)], sb=2, sa=4)
+    _kv(doc, wr, W, [
+        ("2.  Nama", "{{ nama_kepala_mi }}"),
+        ("      Jabatan", "Kepala Madrasah"),
+        ("      Nama Satdik", "{{ nama_mi }}"),
+        ("      Alamat Satdik", "{{ alamat_mi }}"),
+        ("      No. Telepon", "{{ telp_mi }}"),
+    ], label_ratio=32, bold_value=True)
+    wr.p(doc, [("Sebagai pihak yang menerima, selanjutnya disebut ", False), ("PIHAK KEDUA", True)], sb=2, sa=6)
+
+    wr.p(doc, [
+        ("PIHAK PERTAMA", True),
+        (" telah mengirimkan hasil pekerjaan Pengadaan Barang/Jasa berupa ", False),
+        (cc.NAMA_PAKET, True),
+        (" kepada ", False), ("PIHAK KEDUA", True),
+        (" melalui metode pengiriman ", False), ("{{ metode_pengiriman }}", True),
+        (", dan barang telah sampai di alamat satuan pendidikan ", False), ("PIHAK KEDUA", True),
+        (" dalam jumlah yang lengkap dan kondisi yang baik sesuai dengan rincian berikut.", False),
+    ], align=JUSTIFY, sa=4, line=1.1).paragraph_format.first_line_indent = Cm(1.0)
+
+    wr.p(doc, [("Rincian Pengiriman:", True)], sb=4, sa=3, keep_next=True, color=TEXT)
+    t = doc.add_table(rows=2, cols=5)
+    _tbl_setup(t, _split(W, [6, 44, 16, 17, 17]), borders=True)
+    for cell, h in zip(t.rows[0].cells, ["No", "Nama Barang/Jasa", "Jumlah Dikirim", "Jumlah Diterima", "Kondisi"]):
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        wr.p(cell, [(h, True)], align=CENTER, size=min(SZ, 9.5), reuse=True)
+    r = t.rows[1].cells
+    wr.p(r[0], "1", align=CENTER, reuse=True)
+    wr.p(r[1], cc.NAMA_PAKET, reuse=True, size=min(SZ, 9.5))
+    for item in cc.ITEM_PAKET:
+        wr.bullet(r[1], item, size=min(SZ, 9))
+    wr.p(r[2], "{{ qty_paket }} Paket", align=CENTER, reuse=True)
+    wr.p(r[3], "{{ qty_paket }} Paket", align=CENTER, reuse=True)
+    wr.p(r[4], "Baik", align=CENTER, reuse=True)
+    for row in t.rows:
+        _no_split(row)
+
+    wr.p(doc, [("Demikian Berita Acara Pengiriman ini dibuat dengan sebenarnya untuk dipergunakan sebagaimana "
+                "seharusnya.", False)], align=JUSTIFY, sb=6, line=1.1).paragraph_format.first_line_indent = Cm(1.0)
+
+    _sign_block(doc, wr, W, [
+        ("PIHAK PERTAMA", "{{ nama_direktur }}", ["{{ jabatan_direktur }}"]),
+        ("PIHAK KEDUA", "{{ nama_kepala_mi }}", ["NIP. {{ nip_kepala_mi }}"]),
+    ], tempat_tanggal="{{ tempat_tanggal_bast }}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(str(out_path))
+
+
+# --------------------------------------------------------------------------- #
+# Invoice
 # --------------------------------------------------------------------------- #
 def build_inv(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     FONT, SZ = "Arial", sz
@@ -568,7 +646,7 @@ def build_inv(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     # Judul + nomor
     t = doc.add_table(rows=1, cols=2)
     _tbl_setup(t, _split(W, [50, 50]), borders=False)
-    wr.p(t.rows[0].cells[0], [("PROFORMA INVOICE", True)], size=14, reuse=True)
+    wr.p(t.rows[0].cells[0], [("INVOICE", True)], size=14, reuse=True)
     wr.p(t.rows[0].cells[1], [("NO: {{ no_inv }}", True)], align=RIGHT, reuse=True)
     wr.p(t.rows[0].cells[1], "Tanggal Dokumen : {{ tanggal_inv_num }}", align=RIGHT)
     wr.p(doc, "", size=4)
@@ -597,8 +675,8 @@ def build_inv(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
 
     # Tabel barang
     t = doc.add_table(rows=2, cols=6)
-    _tbl_setup(t, _split(W, [5, 33, 15, 13, 16, 18]), borders=True)
-    heads = ["No", "Barang/jasa", "Harga sebelum PPN", "PPN per Item", "Kuantitas (Pesan | Terima)",
+    _tbl_setup(t, _split(W, [5, 29, 16, 19, 11, 20]), borders=True)
+    heads = ["No", "Barang/jasa", "Harga sebelum PPN", "PPN per Item", "Kuantitas",
              "Total Harga sebelum PPN"]
     for cell, h in zip(t.rows[0].cells, heads):
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
@@ -606,10 +684,10 @@ def build_inv(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     r = t.rows[1].cells
     wr.p(r[0], "1", align=CENTER, size=tbl_sz, reuse=True)
     wr.p(r[1], [(cc.NAMA_PAKET, True)], size=tbl_sz, reuse=True)
-    wr.p(r[1], "{{ qty_paket }} X Rp. {{ harga_satuan }} = Rp. {{ total_harga }}", size=tbl_sz - 1, sb=2)
+    wr.p(r[1], "{{ qty_paket }} X Rp. {{ harga_satuan_inv }} = Rp. {{ total_harga_inv }}", size=tbl_sz - 1, sb=2)
     wr.p(r[2], "Rp. {{ harga_sblm_ppn_satuan }}", align=RIGHT, size=tbl_sz, reuse=True)
     wr.p(r[3], "Rp. {{ ppn_satuan }}", align=RIGHT, size=tbl_sz, reuse=True)
-    wr.p(r[4], "{{ qty_paket }} | {{ qty_paket }}", align=CENTER, size=tbl_sz, reuse=True)
+    wr.p(r[4], "{{ qty_paket }}", align=CENTER, size=tbl_sz, reuse=True)
     wr.p(r[5], "Rp. {{ total_sblm_ppn }}", align=RIGHT, size=tbl_sz, reuse=True)
     for row in t.rows:
         _no_split(row)
@@ -617,15 +695,12 @@ def build_inv(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     wr.p(doc, "", size=4)
     # Ringkasan pajak (rata kanan, tanpa garis kecuali grand total)
     rows = [
+        ("Total Harga", "{{ total_sblm_ppn }}", False),  # Total Harga sebelum PPN
         ("DPP Nilai Lain (Barang/Jasa)", "{{ dpp_lain }}", False),
         ("PPN (12%)", "{{ ppn_total }}", False),
         ("DPP Nilai Lain (Ongkos Kirim)", "{{ ong_dpp }}", False),
         ("PPN (12%)", "{{ ong_ppn }}", False),
         ("GRAND TOTAL", "{{ grand_total }}", True),
-        ("DPP PPh Pasal 22 (Barang/Jasa)", "{{ dpp_pph }}", False),
-        ("PPh Pasal 22", "{{ pph22 }}", False),
-        ("DPP PPh Pasal 22 (Ongkir)", "{{ ong_dpp_pph }}", False),
-        ("PPh Pasal 22", "{{ ong_pph22 }}", False),
     ]
     t = doc.add_table(rows=len(rows), cols=2)
     _tbl_setup(t, _split(int(W * 0.62), [62, 38]), borders=False)
@@ -692,9 +767,9 @@ def build_kui(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     doc.save(str(out_path))
 
 
-BUILDERS = {"SP": build_sp, "SHP": build_shp, "BAST": build_bast, "INV": build_inv, "KUI": build_kui}
-MAX_HALAMAN = {"SP": 1, "SHP": 1, "BAST": 2, "INV": 1, "KUI": 1}
-BUILD_VERSION = "3-banper-2"  # naikkan bila tata letak template berubah -> template otomatis dibangun ulang (dengan backup)
+BUILDERS = {"SP": build_sp, "SHP": build_shp, "BAST": build_bast, "BAP": build_bap, "INV": build_inv, "KUI": build_kui}
+MAX_HALAMAN = {"SP": 1, "SHP": 1, "BAST": 2, "BAP": 1, "INV": 1, "KUI": 1}
+BUILD_VERSION = "3-banper-8"  # naikkan bila tata letak template berubah -> template otomatis dibangun ulang (dengan backup)
 
 
 # --------------------------------------------------------------------------- #
@@ -735,7 +810,7 @@ def _sample_context(perusahaan: str | None = None) -> dict:
 
     inp = dict(
         nama_mi="Madrasah Ibtidaiyah Negeri 1 Kabupaten Sidoarjo", tanggal_sp=date(2026, 12, 11),
-        waktu_pengerjaan="7 (tujuh) hari kerja", waktu_penyelesaian="18 Desember 2026",
+        waktu_pengerjaan="7 (tujuh) hari kalender", waktu_penyelesaian="18 Desember 2026",
         qty_paket=120, nama_kepala_mi="Drs. H. Ahmad Fauzi, M.Pd.", nip_kepala_mi="196609161988031003",
         alamat_mi="Jl. Raya Waru No. 10, Kec. Waru, Kab. Sidoarjo, Prov. Jawa Timur",
         telp_mi="081234567890", kota_mi="Kab. Sidoarjo", npsn_mi="20215764", npwp_mi="00.000.000.0-000.000",
@@ -786,7 +861,7 @@ def _versi_file() -> Path:
 
 
 def ensure_templates(force: bool = False) -> list[str]:
-    """Pastikan template 5 dokumen semua perusahaan ada & sesuai versi.
+    """Pastikan template semua dokumen (SP, SHP, BAST, BAP, INV, KUI) semua perusahaan ada & sesuai versi.
 
     * Dokumen yang diunggah manual (custom_docs) tidak pernah ditimpa.
     * Bila BUILD_VERSION berubah, template hasil bangun otomatis dibuat ulang; file lama

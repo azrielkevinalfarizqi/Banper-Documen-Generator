@@ -169,8 +169,8 @@ COMPANIES = cc.load_companies()
 KODE_PERUSAHAAN: dict[str, str] = {
     "Ladang Artha Raya": "LAR",
     "GKS": "GKS",
-    "Danadyaksa": "DAN",
-    "Abyakta": "ABY",
+    "Danadyaksa": "DW",
+    "Abyakta": "ABP",
 }
 
 
@@ -464,7 +464,7 @@ TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ 
 
 **Invoice:** `{{ tanggal_inv_num }}` `{{ nama_bank_va }}` `{{ nomor_va }}` `{{ metode_pengiriman }}`
 `{{ catatan_pesanan }}` `{{ harga_sblm_ppn_satuan }}` `{{ ppn_satuan }}` `{{ total_sblm_ppn }}` `{{ dpp_lain }}` `{{ ppn_total }}`
-`{{ ong_dpp }}` `{{ ong_ppn }}` `{{ dpp_pph }}` `{{ pph22 }}` `{{ ong_dpp_pph }}` `{{ ong_pph22 }}` `{{ grand_total }}`
+`{{ ong_dpp }}` `{{ ong_ppn }}` `{{ dpp_pph }}` `{{ pph22 }}` `{{ ong_dpp_pph }}` `{{ ong_pph22 }}` `{{ grand_total }}` `{{ harga_satuan_inv }}` `{{ total_harga_inv }}`
 `{{ grand_terbilang }}`  •  **Kuitansi:** `{{ tanggal_bayar_num }}` `{{ status_bayar }}` `{{ r badge_status }}` (tanpa spasi: `{{r badge_status }}`)"""
 
 KOP_ATAU_SENDIRI = ["Unggah kop surat saja (semua dokumen dibuat otomatis)",
