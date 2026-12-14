@@ -732,7 +732,7 @@ def input_nama_madrasah() -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Waktu pengerjaan (angka -> "7 (tujuh) hari kerja") & waktu penyelesaian (dropdown tanggal hari kerja)
+# Waktu pengerjaan (angka -> "7 (tujuh) hari") & waktu penyelesaian (dropdown tanggal; semua hari dihitung)
 # --------------------------------------------------------------------------- #
 _SATUAN = ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"]
 _BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
@@ -756,24 +756,20 @@ def terbilang_angka(n: int) -> str:
     return str(n)
 
 
-def teks_hari_kerja(n: int) -> str:
-    """7 -> '7 (tujuh) hari kerja'."""
-    return f"{n} ({terbilang_angka(n)}) hari kerja"
+def teks_hari(n: int) -> str:
+    """7 -> '7 (tujuh) hari'."""
+    return f"{n} ({terbilang_angka(n)}) hari"
 
 
-def tambah_hari_kerja(mulai: date, n: int) -> date:
-    """Tanggal setelah n hari kerja (Senin-Jumat) dihitung dari `mulai`; hari libur nasional tidak diperhitungkan."""
-    d, sisa = mulai, n
-    while sisa > 0:
-        d += timedelta(days=1)
-        if d.weekday() < 5:
-            sisa -= 1
-    return d
+def tambah_hari(mulai: date, n: int) -> date:
+    """Tanggal setelah n hari dihitung dari `mulai`. Semua hari dihitung (Sabtu, Minggu, dan tanggal merah tidak dilewati):
+    Rabu + 5 hari = Kamis, Jumat, Sabtu, Minggu, Senin -> Senin."""
+    return mulai + timedelta(days=n)
 
 
-def daftar_hari_kerja(mulai: date, n: int) -> list[date]:
-    """Pilihan dropdown: hari kerja setelah `mulai`, cukup panjang untuk memuat tanggal bawaan (mulai + n hari kerja)."""
-    return [tambah_hari_kerja(mulai, i) for i in range(1, max(60, n + 15) + 1)]
+def daftar_hari(mulai: date, n: int) -> list[date]:
+    """Pilihan dropdown: tanggal-tanggal setelah `mulai`, cukup panjang untuk memuat tanggal bawaan (mulai + n hari)."""
+    return [tambah_hari(mulai, i) for i in range(1, max(60, n + 15) + 1)]
 
 
 def fmt_tgl_panjang(d: date) -> str:
@@ -845,14 +841,14 @@ def halaman_form() -> None:
                 tgl_bayar = d6.date_input("Tanggal pembayaran", value=None, format="DD/MM/YYYY", key="f_tgl_bayar")
             with st.expander("6. Pelaksanaan dan Pengiriman", expanded=True):
                 w1, w2 = st.columns(2)
-                hari = int(w1.number_input(f"Waktu pengerjaan pesanan (hari kerja){WAJIB}", min_value=1, max_value=365,
+                hari = int(w1.number_input(f"Waktu pengerjaan pesanan (hari){WAJIB}", min_value=1, max_value=365,
                                            value=7, step=1, key="f_wp_hari"))
-                wp = teks_hari_kerja(hari)
+                wp = teks_hari(hari)
                 tsp = tanggal_sp or date.today()
-                opsi_selesai = daftar_hari_kerja(tsp, hari)
-                # key memuat tanggal SP & jumlah hari -> pilihan otomatis kembali ke SP + n hari kerja saat keduanya berubah
+                opsi_selesai = daftar_hari(tsp, hari)
+                # key memuat tanggal SP & jumlah hari -> pilihan otomatis kembali ke SP + n hari saat keduanya berubah
                 tgl_selesai = w2.selectbox(f"Waktu penyelesaian pesanan{WAJIB}", opsi_selesai,
-                                           index=opsi_selesai.index(tambah_hari_kerja(tsp, hari)),
+                                           index=opsi_selesai.index(tambah_hari(tsp, hari)),
                                            format_func=fmt_tgl_hari, key=f"f_wps_{tsp:%Y%m%d}_{hari}")
                 wps = fmt_tgl_panjang(tgl_selesai)
                 st.caption(f"Tertulis di dokumen: **{wp}**, selesai **{wps}**. ")
