@@ -84,6 +84,28 @@ class SheetsDB:
             rows = [[str(r.get(col, "")) for col in self.header] for r in records]
             self.ws.append_rows(rows, value_input_option="RAW")
 
+    def delete_order(self, id_pesanan: str, timestamp: str | None = None) -> int:
+        """Hapus PERMANEN baris pesanan dari worksheet. Mengembalikan jumlah baris yang dihapus."""
+        with _LOCK:
+            values = self.ws.get_all_values()
+            if len(values) <= 1:
+                return 0
+            head = values[0]
+            i_id = head.index("id_pesanan")
+            i_ts = head.index("timestamp") if "timestamp" in head else None
+            target = str(id_pesanan).strip().upper()
+            baris = []
+            for n, row in enumerate(values[1:], start=2):  # baris 1 = header
+                if len(row) <= i_id or row[i_id].strip().upper() != target:
+                    continue
+                if timestamp is not None and i_ts is not None:
+                    if (row[i_ts] if len(row) > i_ts else "") != str(timestamp):
+                        continue
+                baris.append(n)
+            for n in sorted(baris, reverse=True):  # dari bawah agar nomor baris di atasnya tidak bergeser
+                self.ws.delete_rows(n)
+            return len(baris)
+
 
 # --------------------------------------------------------------------------- #
 class LocalDB:
@@ -114,6 +136,18 @@ class LocalDB:
                 raise NomorBentrok(", ".join(bentrok))
             new = pd.DataFrame([{c: str(r.get(c, "")) for c in COLUMNS} for r in records])
             pd.concat([df, new], ignore_index=True).to_csv(self.path, index=False)
+
+    def delete_order(self, id_pesanan: str, timestamp: str | None = None) -> int:
+        """Hapus PERMANEN baris pesanan dari CSV. Mengembalikan jumlah baris yang dihapus."""
+        with _LOCK:
+            df = self.get_all()
+            cocok = df["id_pesanan"].str.strip().str.upper() == str(id_pesanan).strip().upper()
+            if timestamp is not None:
+                cocok &= df["timestamp"].astype(str) == str(timestamp)
+            n = int(cocok.sum())
+            if n:
+                df[~cocok].to_csv(self.path, index=False)
+            return n
 
 
 # --------------------------------------------------------------------------- #

@@ -2,7 +2,7 @@
 
 Konversi PDF:
   * Linux/Cloud/Mac : LibreOffice headless (`soffice --headless --convert-to pdf`)
-  * Windows lokal   : docx2pdf (butuh Microsoft Word) bila LibreOffice tidak ditemukan
+  * Windows lokal   : Microsoft Word via COM (pywin32) bila LibreOffice tidak ditemukan
 """
 from __future__ import annotations
 
@@ -18,6 +18,9 @@ from pathlib import Path
 from docxtpl import DocxTemplate
 
 _WORD_LOCK = threading.Lock()
+_LO_LOCK = threading.Lock()
+# Profil LibreOffice dipakai ulang antar konversi -> tidak perlu membangun profil baru tiap kali (jauh lebih cepat).
+_LO_PROFILE = Path(tempfile.gettempdir()) / "docgen_lo_profile"
 
 
 # --------------------------------------------------------------------------- #
@@ -50,87 +53,98 @@ def _find_soffice() -> str | None:
     return None
 
 
-def docx_to_pdf(docx_bytes_or_path: bytes | str | Path) -> bytes:
-    """Konversi .docx (bytes atau path) menjadi bytes PDF."""
+def _word_ke_pdf(pasangan: list[tuple[Path, Path]]) -> None:
+    """Konversi lewat Microsoft Word (COM langsung, tanpa docx2pdf) agar path file tidak disalahartikan sebagai folder."""
+    import pythoncom  # type: ignore  (terpasang bersama pywin32)
+    import win32com.client  # type: ignore
+
+    # Streamlit menjalankan skrip di thread terpisah -> COM diinisialisasi per thread.
+    # Word cukup satu instance, jadi panggilan diserialkan dengan lock.
+    with _WORD_LOCK:
+        pythoncom.CoInitialize()
+        word = None
+        try:
+            word = win32com.client.DispatchEx("Word.Application")  # instance baru, Word milik user tidak tersentuh
+            word.Visible = False
+            word.DisplayAlerts = 0
+            for src, pdf in pasangan:
+                doc = word.Documents.Open(str(src.resolve()), ReadOnly=True, AddToRecentFiles=False)
+                try:
+                    doc.SaveAs2(str(pdf.resolve()), FileFormat=17)  # 17 = wdFormatPDF
+                finally:
+                    doc.Close(False)
+        finally:
+            if word is not None:
+                word.Quit()
+            pythoncom.CoUninitialize()
+
+
+def _konversi(sumber: list) -> list[bytes]:
+    """Konversi beberapa .docx (bytes atau path) -> list bytes PDF dengan SATU kali jalan LibreOffice/Word."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
-        src = tmp_path / "dokumen.docx"
-        if isinstance(docx_bytes_or_path, (bytes, bytearray)):
-            src.write_bytes(docx_bytes_or_path)
-        else:
-            shutil.copy(docx_bytes_or_path, src)
+        srcs: list[Path] = []
+        for i, s in enumerate(sumber):
+            f = tmp_path / f"dokumen{i}.docx"
+            if isinstance(s, (bytes, bytearray)):
+                f.write_bytes(s)
+            else:
+                shutil.copy(s, f)
+            srcs.append(f)
 
         soffice = _find_soffice()
         if soffice:
-            # profil user terpisah -> aman dipanggil berulang / paralel
-            profile = tmp_path / "lo_profile"
-            cmd = [
-                soffice, f"-env:UserInstallation=file://{profile.as_posix()}",
-                "--headless", "--convert-to", "pdf", "--outdir", str(tmp_path), str(src),
-            ]
-            subprocess.run(cmd, check=True, capture_output=True, timeout=180)
+            def _jalankan(profile: Path) -> None:
+                cmd = [
+                    soffice, f"-env:UserInstallation={profile.as_uri()}",
+                    "--headless", "--convert-to", "pdf", "--outdir", str(tmp_path), *map(str, srcs),
+                ]
+                subprocess.run(cmd, check=True, capture_output=True, timeout=300)
+
+            try:
+                # satu profil bersama -> konversi diserialkan dengan lock
+                with _LO_LOCK:
+                    _LO_PROFILE.mkdir(parents=True, exist_ok=True)
+                    _jalankan(_LO_PROFILE)
+            except Exception:
+                # profil bersama rusak/terkunci -> ulangi dengan profil baru
+                _jalankan(tmp_path / "lo_profile")
         elif platform.system() == "Windows":
-            from docx2pdf import convert  # type: ignore
-
-            # Streamlit menjalankan skrip di thread terpisah -> COM harus diinisialisasi
-            # per thread. Word juga satu instance, jadi panggilan diserialkan dengan lock.
-            import pythoncom  # type: ignore  (terpasang bersama pywin32 dari docx2pdf)
-
-            with _WORD_LOCK:
-                pythoncom.CoInitialize()
-                try:
-                    convert(str(src), str(tmp_path / "dokumen.pdf"))
-                finally:
-                    pythoncom.CoUninitialize()
+            _word_ke_pdf([(f, f.with_suffix(".pdf")) for f in srcs])
         else:
             raise RuntimeError(
                 "LibreOffice tidak ditemukan. Install LibreOffice (apt install libreoffice) "
-                "atau jalankan di Windows dengan Microsoft Word + docx2pdf."
+                "atau jalankan di Windows dengan Microsoft Word."
             )
-        pdf = tmp_path / "dokumen.pdf"
-        if not pdf.exists():
-            raise RuntimeError("Konversi PDF gagal: file hasil tidak ditemukan.")
-        return pdf.read_bytes()
 
-
-def docx_to_pdfs(docx_list: list[bytes]) -> list[bytes]:
-    """Konversi banyak .docx sekaligus. LibreOffice: satu kali jalan untuk semua file (jauh lebih cepat)."""
-    if not docx_list:
-        return []
-    soffice = _find_soffice()
-    if not soffice:  # Windows + Word: konversi satu per satu
-        return [docx_to_pdf(d) for d in docx_list]
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        srcs = []
-        for i, d in enumerate(docx_list):
-            p = tmp_path / f"dok{i:03d}.docx"
-            p.write_bytes(d)
-            srcs.append(p)
-        profile = tmp_path / "lo_profile"
-        cmd = [soffice, f"-env:UserInstallation=file://{profile.as_posix()}", "--headless",
-               "--convert-to", "pdf", "--outdir", str(tmp_path), *map(str, srcs)]
-        subprocess.run(cmd, check=True, capture_output=True, timeout=600)
-        hasil = []
-        for p in srcs:
-            pdf = p.with_suffix(".pdf")
+        hasil: list[bytes] = []
+        for f in srcs:
+            pdf = f.with_suffix(".pdf")
             if not pdf.exists():
-                raise RuntimeError(f"Konversi PDF gagal untuk {p.name}.")
+                raise RuntimeError("Konversi PDF gagal: file hasil tidak ditemukan.")
             hasil.append(pdf.read_bytes())
         return hasil
 
 
+def docx_to_pdf(docx_bytes_or_path: bytes | str | Path) -> bytes:
+    """Konversi satu .docx (bytes atau path) menjadi bytes PDF."""
+    return _konversi([docx_bytes_or_path])[0]
+
+
+def docx_to_pdfs(docx_list: list) -> list[bytes]:
+    """Konversi banyak .docx sekaligus (satu kali jalan LibreOffice/Word) -> list bytes PDF, urutan sama."""
+    return _konversi(list(docx_list))
+
+
 def merge_pdfs(pdfs: list[bytes]) -> bytes:
-    """Gabungkan beberapa PDF menjadi satu."""
+    """Gabungkan beberapa PDF (bytes) menjadi satu PDF."""
     import pymupdf
 
     out = pymupdf.open()
-    for b in pdfs:
-        with pymupdf.open(stream=b, filetype="pdf") as d:
+    for data in pdfs:
+        with pymupdf.open(stream=data, filetype="pdf") as d:
             out.insert_pdf(d)
-    data = out.tobytes()
-    out.close()
-    return data
+    return out.tobytes()
 
 
 # --------------------------------------------------------------------------- #

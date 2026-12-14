@@ -10,7 +10,7 @@ import json
 import re
 import shutil
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from html import escape as esc
 from pathlib import Path
 
@@ -230,6 +230,7 @@ _KUNCI_TTD = re.compile(r"^(nama|nip)_(kepala|direktur|pemeriksa|penerima|ttd|pe
 
 
 def build_context(rec: dict) -> dict:
+    rec = {**rec, "kota_mi": kapital_awal(rec.get("kota_mi", ""))}  # Kota/Kab. selalu: huruf awal besar, sisanya kecil
     ctx = ol.build_context(rec)
     # Rekening dipasang langsung dari config (juga untuk preview & cetak ulang pesanan lama).
     c = COMPANIES.get(rec.get("perusahaan"), {})
@@ -644,6 +645,11 @@ def _kolom(df: pd.DataFrame, *nama: str) -> str | None:
     return None
 
 
+def kapital_awal(teks: str) -> str:
+    """Huruf pertama tiap kata besar, selebihnya kecil: 'KAB. SIDOARJO' / 'kota surabaya' -> 'Kab. Sidoarjo' / 'Kota Surabaya'."""
+    return re.sub(r"[A-Za-z]+", lambda m: m.group(0).capitalize(), str(teks or "").strip())
+
+
 def gabung_alamat(*bagian: str) -> str:
     """Gabungkan alamat, desa, kecamatan, kab/kota; bagian yang sudah tercakup di teks sebelumnya dilewati."""
     hasil: list[str] = []
@@ -678,6 +684,7 @@ def muat_madrasah(path_str: str, mtime: float) -> dict[str, dict]:
                 n += 1
             label = f"{label} #{n}"
         hasil[label] = {"nama": nama, "npsn": g("NPSN"),
+                        "kota": kapital_awal(g("Kabupaten/Kota")),
                         "alamat": gabung_alamat(g("Alamat"), g("Desa/Kelurahan"), g("Kecamatan"), g("Kabupaten/Kota"))}
     return hasil
 
@@ -693,11 +700,12 @@ if _FILE_MI:
 
 
 def isi_alamat_madrasah() -> None:
-    """Callback dropdown: isi kolom alamat dari data madrasah yang dipilih."""
+    """Callback dropdown: isi alamat, NPSN, dan Kota/Kab. dari data madrasah yang dipilih."""
     rec = MADRASAH.get(st.session_state.get("f_madrasah"))
     if rec:
         st.session_state["f_alamat_mi"] = rec["alamat"]
         st.session_state["f_npsn_mi"] = rec.get("npsn", "")
+        st.session_state["f_kota_mi"] = rec.get("kota", "")
 
 
 def input_nama_madrasah() -> str:
@@ -719,6 +727,59 @@ def input_nama_madrasah() -> str:
     pilih = st.selectbox(label, **opsi)
     rec = MADRASAH.get(pilih)
     return rec["nama"] if rec else (pilih or "")
+
+
+# --------------------------------------------------------------------------- #
+# Waktu pengerjaan (angka -> "7 (tujuh) hari kerja") & waktu penyelesaian (dropdown tanggal hari kerja)
+# --------------------------------------------------------------------------- #
+_SATUAN = ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"]
+_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
+          "November", "Desember"]
+_HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+
+
+def terbilang_angka(n: int) -> str:
+    """0-999 -> kata ('7' -> 'tujuh', '14' -> 'empat belas', '21' -> 'dua puluh satu')."""
+    if n < 12:
+        return _SATUAN[n]
+    if n < 20:
+        return f"{_SATUAN[n - 10]} belas"
+    if n < 100:
+        puluh, sisa = divmod(n, 10)
+        return f"{_SATUAN[puluh]} puluh" + (f" {_SATUAN[sisa]}" if sisa else "")
+    if n < 1000:
+        ratus, sisa = divmod(n, 100)
+        awal = "seratus" if ratus == 1 else f"{_SATUAN[ratus]} ratus"
+        return awal + (f" {terbilang_angka(sisa)}" if sisa else "")
+    return str(n)
+
+
+def teks_hari_kerja(n: int) -> str:
+    """7 -> '7 (tujuh) hari kerja'."""
+    return f"{n} ({terbilang_angka(n)}) hari kerja"
+
+
+def tambah_hari_kerja(mulai: date, n: int) -> date:
+    """Tanggal setelah n hari kerja (Senin-Jumat) dihitung dari `mulai`; hari libur nasional tidak diperhitungkan."""
+    d, sisa = mulai, n
+    while sisa > 0:
+        d += timedelta(days=1)
+        if d.weekday() < 5:
+            sisa -= 1
+    return d
+
+
+def daftar_hari_kerja(mulai: date, n: int) -> list[date]:
+    """Pilihan dropdown: hari kerja setelah `mulai`, cukup panjang untuk memuat tanggal bawaan (mulai + n hari kerja)."""
+    return [tambah_hari_kerja(mulai, i) for i in range(1, max(60, n + 15) + 1)]
+
+
+def fmt_tgl_panjang(d: date) -> str:
+    return f"{d.day} {_BULAN[d.month - 1]} {d.year}"
+
+
+def fmt_tgl_hari(d: date) -> str:
+    return f"{_HARI[d.weekday()]}, {fmt_tgl_panjang(d)}"
 
 
 # --------------------------------------------------------------------------- #
@@ -771,21 +832,28 @@ def halaman_form() -> None:
                 tarif_pph = st.number_input("PPh Pasal 22 (%)", min_value=0.0, max_value=100.0, step=0.1,
                                             value=float(ol.TARIF_PPH22_DEFAULT), format="%.2f", key="f_pph")
             with st.expander("5. Tanggal Dokumen", expanded=True):
-                st.caption("Hanya tanggal SP yang wajib. Tanggal lain yang dikosongkan mengikuti aturan bawaan.")
-                d1, d2, d3 = st.columns(3)
+                d1, d2 = st.columns(2)
                 tanggal_sp = d1.date_input(f"Tanggal SP{WAJIB}", value=date.today(), format="DD/MM/YYYY", key="f_tgl_sp")
                 tanggal_nego = d2.date_input("Tanggal negosiasi", value=None, format="DD/MM/YYYY", key="f_tgl_nego")
-                tgl_terima = d3.date_input("Tanggal barang diterima", value=None, format="DD/MM/YYYY",
-                                           key="f_tgl_terima", help="Kosong = sama dengan tanggal SP")
-                e1, e2, e3 = st.columns(3)
-                tgl_shp = e1.date_input("Tanggal SHP", value=None, format="DD/MM/YYYY", key="f_tgl_shp")
-                tgl_inv = e2.date_input("Tanggal invoice", value=None, format="DD/MM/YYYY", key="f_tgl_inv")
-                tgl_bayar = e3.date_input("Tanggal pembayaran", value=None, format="DD/MM/YYYY", key="f_tgl_bayar")
+                d3, d4 = st.columns(2)
+                tgl_terima = d3.date_input("Tanggal barang diterima", value=None, format="DD/MM/YYYY", key="f_tgl_terima")
+                tgl_shp = d4.date_input("Tanggal SHP", value=None, format="DD/MM/YYYY", key="f_tgl_shp")
+                d5, d6 = st.columns(2)
+                tgl_inv = d5.date_input("Tanggal invoice", value=None, format="DD/MM/YYYY", key="f_tgl_inv")
+                tgl_bayar = d6.date_input("Tanggal pembayaran", value=None, format="DD/MM/YYYY", key="f_tgl_bayar")
             with st.expander("6. Pelaksanaan dan Pengiriman", expanded=True):
                 w1, w2 = st.columns(2)
-                wp = w1.text_input(f"Waktu pengerjaan pesanan{WAJIB}", placeholder="mis. 7 (tujuh) hari kerja", key="f_wp")
-                wps = w2.text_input(f"Waktu penyelesaian pesanan{WAJIB}", placeholder="mis. 18 Desember 2026",
-                                    key="f_wps")
+                hari = int(w1.number_input(f"Waktu pengerjaan pesanan (hari kerja){WAJIB}", min_value=1, max_value=365,
+                                           value=7, step=1, key="f_wp_hari"))
+                wp = teks_hari_kerja(hari)
+                tsp = tanggal_sp or date.today()
+                opsi_selesai = daftar_hari_kerja(tsp, hari)
+                # key memuat tanggal SP & jumlah hari -> pilihan otomatis kembali ke SP + n hari kerja saat keduanya berubah
+                tgl_selesai = w2.selectbox(f"Waktu penyelesaian pesanan{WAJIB}", opsi_selesai,
+                                           index=opsi_selesai.index(tambah_hari_kerja(tsp, hari)),
+                                           format_func=fmt_tgl_hari, key=f"f_wps_{tsp:%Y%m%d}_{hari}")
+                wps = fmt_tgl_panjang(tgl_selesai)
+                st.caption(f"Tertulis di dokumen: **{wp}**, selesai **{wps}**. ")
                 metode = st.selectbox("Metode pengiriman", ol.METODE_KIRIM, key="f_metode")
                 catatan = st.text_area("Catatan pesanan", key="f_catatan", height=70,
                                        placeholder="mis. Barang dikirim sebelum jam 12.00")
@@ -921,14 +989,7 @@ def halaman_batch() -> None:
 # --------------------------------------------------------------------------- #
 # Halaman 3: Riwayat
 # --------------------------------------------------------------------------- #
-FILE_RIWAYAT_HAPUS = Path(cc.DATA_DIR) / "riwayat_dihapus.json"
-
-
-def riwayat_terhapus() -> list[str]:
-    try:
-        return json.loads(FILE_RIWAYAT_HAPUS.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+FILE_RIWAYAT_LAMA = Path(cc.DATA_DIR) / "riwayat_dihapus.json"  # sisa mekanisme lama (sembunyikan saja)
 
 
 def kunci_riwayat(r) -> str:
@@ -936,10 +997,27 @@ def kunci_riwayat(r) -> str:
 
 
 def hapus_riwayat(r) -> None:
-    """Sembunyikan satu pesanan dari Riwayat. Data di database tetap ada, jadi nomornya tidak dipakai ulang."""
-    FILE_RIWAYAT_HAPUS.parent.mkdir(parents=True, exist_ok=True)
-    isi = riwayat_terhapus() + [kunci_riwayat(r)]
-    FILE_RIWAYAT_HAPUS.write_text(json.dumps(isi, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Hapus PERMANEN satu pesanan dari database (Google Sheets / CSV lokal). Tidak bisa dibatalkan.
+
+    Nomor urut dihitung dari nomor SP tertinggi yang masih ada (max + 1), jadi bila yang dihapus
+    pesanan terakhir, nomornya kosong lagi dan dipakai pesanan berikutnya."""
+    DB.delete_order(str(r["id_pesanan"]), str(r["timestamp"]))
+    seq_preview.clear()  # preview nomor langsung memakai urutan terbaru
+
+
+def migrasi_riwayat_lama() -> None:
+    """Pesanan yang dulu 'dihapus' (hanya disembunyikan lewat riwayat_dihapus.json) dihapus permanen sekali saja."""
+    if not FILE_RIWAYAT_LAMA.exists():
+        return
+    try:
+        kunci = json.loads(FILE_RIWAYAT_LAMA.read_text(encoding="utf-8"))
+        for k in kunci:
+            id_, _, ts = str(k).partition("|")
+            DB.delete_order(id_, ts or None)
+        FILE_RIWAYAT_LAMA.rename(FILE_RIWAYAT_LAMA.with_suffix(".json.bak"))
+        seq_preview.clear()
+    except Exception as exc:
+        st.warning(f"Pesanan yang dulu disembunyikan belum bisa dihapus permanen: {exc}")
 
 
 def halaman_riwayat() -> None:
@@ -955,10 +1033,8 @@ def halaman_riwayat() -> None:
     if c3.button("Muat ulang", width="stretch"):
         st.rerun()
 
+    migrasi_riwayat_lama()
     df = DB.get_all()
-    if not df.empty:
-        terhapus = set(riwayat_terhapus())
-        df = df[~df.apply(lambda r: kunci_riwayat(r) in terhapus, axis=1)]
     if df.empty:
         st.info("Belum ada pesanan tersimpan.")
         return
@@ -979,12 +1055,13 @@ def halaman_riwayat() -> None:
     rec = df.iloc[idx[0]].to_dict()
     judul(f"{esc(str(rec['id_pesanan']))} — {esc(str(rec['nama_mi']))}")
     kunci = kunci_riwayat(rec)
-    yakin = st.checkbox("Saya yakin ingin menghapus pesanan ini dari riwayat", key=f"yakin_{kunci}")
-    if st.button("Hapus dari riwayat", key=f"hapus_{kunci}", disabled=not yakin):
+    yakin = st.checkbox("Saya yakin ingin menghapus pesanan ini secara permanen (tidak bisa dibatalkan)",
+                        key=f"yakin_{kunci}")
+    if st.button("Hapus permanen", key=f"hapus_{kunci}", disabled=not yakin):
         hapus_riwayat(rec)
         st.session_state.pop("reprint", None)
         st.session_state["versi_riwayat"] = st.session_state.get("versi_riwayat", 0) + 1  # kosongkan pilihan tabel
-        st.session_state["flash"] = f"Pesanan {rec['id_pesanan']} dihapus dari riwayat."
+        st.session_state["flash"] = f"Pesanan {rec['id_pesanan']} dihapus permanen."
         st.rerun()
     if rec["perusahaan"] not in COMPANIES:
         st.error(f"Perusahaan “{rec['perusahaan']}” tidak ada lagi di konfigurasi.")
