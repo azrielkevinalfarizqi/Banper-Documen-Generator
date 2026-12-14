@@ -4,6 +4,7 @@ Jalankan:  streamlit run app.py
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
 import io
 import json
@@ -1047,34 +1048,88 @@ def halaman_riwayat() -> None:
     st.caption(f"{len(df)} pesanan • sumber data: {DB.mode}")
     tampil = ["timestamp", "id_pesanan", "perusahaan", "nama_mi", "tanggal_sp", "qty_paket", "total_harga", "no_sp"]
     ev = st.dataframe(df[tampil], hide_index=True, width="stretch", on_select="rerun",
-                      selection_mode="single-row", key=f"tabel_riwayat_{st.session_state.get('versi_riwayat', 0)}")
+                      selection_mode="multi-row", key=f"tabel_riwayat_{st.session_state.get('versi_riwayat', 0)}")
     idx = ev.selection.rows if ev and ev.selection else []
     if not idx:
-        st.info("Pilih satu baris pada tabel untuk mencetak ulang atau menghapus.")
+        st.info("Pilih satu atau beberapa baris pada tabel untuk mencetak ulang atau menghapus.")
         return
-    rec = df.iloc[idx[0]].to_dict()
-    judul(f"{esc(str(rec['id_pesanan']))} — {esc(str(rec['nama_mi']))}")
-    kunci = kunci_riwayat(rec)
-    yakin = st.checkbox("Saya yakin ingin menghapus pesanan ini secara permanen (tidak bisa dibatalkan)",
+    recs = [df.iloc[i].to_dict() for i in idx]
+    jml = len(recs)
+    kunci = hashlib.md5("|".join(kunci_riwayat(r) for r in recs).encode("utf-8")).hexdigest()[:12]
+    if jml == 1:
+        judul(f"{esc(str(recs[0]['id_pesanan']))} — {esc(str(recs[0]['nama_mi']))}")
+    else:
+        judul(f"{jml} pesanan dipilih")
+        st.caption(", ".join(str(r["id_pesanan"]) for r in recs[:12]) + (f" … (+{jml - 12} lainnya)" if jml > 12 else ""))
+
+    # Hapus permanen = tombol mencolok (primary); Siapkan dokumen = tombol biasa
+    itu = "pesanan ini" if jml == 1 else f"{jml} pesanan ini"
+    yakin = st.checkbox(f"Saya yakin ingin menghapus {itu} secara permanen (tidak bisa dibatalkan)",
                         key=f"yakin_{kunci}")
-    if st.button("Hapus permanen", key=f"hapus_{kunci}", disabled=not yakin):
-        hapus_riwayat(rec)
+    if st.button("Hapus permanen" if jml == 1 else f"Hapus permanen ({jml})", type="primary",
+                 key=f"hapus_{kunci}", disabled=not yakin):
+        gagal = []
+        bar = st.progress(0.0, text="Menghapus…")
+        for i, r in enumerate(recs):
+            try:
+                hapus_riwayat(r)
+            except Exception as exc:
+                gagal.append(f"{r['id_pesanan']} ({exc})")
+            bar.progress((i + 1) / jml, text=f"Menghapus {i + 1}/{jml}…")
+        bar.empty()
         st.session_state.pop("reprint", None)
+        st.session_state.pop("reprint_multi", None)
         st.session_state["versi_riwayat"] = st.session_state.get("versi_riwayat", 0) + 1  # kosongkan pilihan tabel
-        st.session_state["flash"] = f"Pesanan {rec['id_pesanan']} dihapus permanen."
+        if len(gagal) < jml:
+            st.session_state["flash"] = (f"Pesanan {recs[0]['id_pesanan']} dihapus permanen." if jml == 1
+                                         else f"{jml - len(gagal)} pesanan dihapus permanen.")
+        if gagal:
+            st.session_state["peringatan"] = "Gagal menghapus: " + "; ".join(gagal)
         st.rerun()
-    if rec["perusahaan"] not in COMPANIES:
-        st.error(f"Perusahaan “{rec['perusahaan']}” tidak ada lagi di konfigurasi.")
+
+    ada = [r for r in recs if r["perusahaan"] in COMPANIES]
+    hilang = [r for r in recs if r["perusahaan"] not in COMPANIES]
+    if hilang:
+        st.error("Perusahaan tidak ada lagi di konfigurasi untuk: "
+                 + ", ".join(f"{r['id_pesanan']} ({r['perusahaan']})" for r in hilang) + ".")
+    if not ada:
         return
-    if st.button("Siapkan dokumen", type="primary"):
+
+    if jml == 1:
+        rec = ada[0]
+        if st.button("Siapkan dokumen"):
+            try:
+                with st.spinner("Membuat dokumen…"):
+                    st.session_state["reprint"] = (rec["id_pesanan"], generate_files(rec))
+            except Exception as exc:
+                st.error(f"Gagal: {exc}")
+        rp = st.session_state.get("reprint")
+        if rp and rp[0] == rec["id_pesanan"]:
+            tombol_unduh(rp[1], key=f"re_{rec['id_pesanan']}")
+        return
+
+    # Banyak pesanan: satu ZIP berisi folder per pesanan
+    if st.button(f"Siapkan dokumen ({len(ada)})"):
+        bar = st.progress(0.0, text="Membuat dokumen…")
         try:
-            with st.spinner("Membuat dokumen…"):
-                st.session_state["reprint"] = (rec["id_pesanan"], generate_files(rec))
+            files: dict[str, bytes] = {}
+            for i, r in enumerate(ada):
+                folder = safe_filename(f"{r['id_pesanan']}_{r['nama_mi']}") + "/"
+                files.update({folder + nama: b for nama, b in generate_files(r, with_docx=True, gabung=False).items()})
+                bar.progress((i + 1) / len(ada), text=f"Membuat dokumen {i + 1}/{len(ada)}…")
+            pdfs = {k: v for k, v in files.items() if k.endswith(".pdf")}
+            docxs = {k: v for k, v in files.items() if k.endswith(".docx")}
+            st.session_state["reprint_multi"] = (kunci, len(pdfs), de.make_zip(pdfs), de.make_zip(docxs))
         except Exception as exc:
             st.error(f"Gagal: {exc}")
-    rp = st.session_state.get("reprint")
-    if rp and rp[0] == rec["id_pesanan"]:
-        tombol_unduh(rp[1], key=f"re_{rec['id_pesanan']}")
+        bar.empty()
+    rm = st.session_state.get("reprint_multi")
+    if rm and rm[0] == kunci:
+        d1, d2 = st.columns(2)
+        d1.download_button(f"Unduh semua PDF ({rm[1]} file, ZIP)", rm[2], file_name="Dokumen_riwayat_pdf.zip",
+                           mime="application/zip", key=f"re_zip_pdf_{kunci}", width="stretch")
+        d2.download_button("Unduh semua DOCX (ZIP)", rm[3], file_name="Dokumen_riwayat_docx.zip",
+                           mime="application/zip", key=f"re_zip_docx_{kunci}", width="stretch")
 
 
 # --------------------------------------------------------------------------- #
