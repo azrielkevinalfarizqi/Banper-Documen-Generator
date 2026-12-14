@@ -151,13 +151,25 @@ class LocalDB:
 
 
 # --------------------------------------------------------------------------- #
+
 def get_db(secrets, data_dir: Path):
-    """Pilih backend. `secrets` = st.secrets (atau dict)."""
+    """Pilih backend Google Sheets atau Local CSV."""
+
     try:
-        sa = secrets.get("gcp_service_account") if hasattr(secrets, "get") else None
-        sheets = secrets.get("sheets", {}) if hasattr(secrets, "get") else {}
-    except Exception:  # secrets.toml tidak ada
-        sa, sheets = None, {}
-    if sa and sheets and sheets.get("spreadsheet_id"):
-        return SheetsDB(dict(sa), sheets["spreadsheet_id"], sheets.get("worksheet", "Orders"))
+        sa = secrets.get("gcp_service_account")
+        sheets = secrets.get("sheets", {})
+
+        spreadsheet_id = sheets.get("spreadsheet_id")
+
+        if sa and spreadsheet_id:
+            return SheetsDB(
+                dict(sa),
+                spreadsheet_id,
+                sheets.get("worksheet", "Orders")
+            )
+
+    except Exception as e:
+        print(f"Gagal membaca konfigurasi Google Sheets: {e}")
+
     return LocalDB(Path(data_dir) / "orders_local.csv")
+
