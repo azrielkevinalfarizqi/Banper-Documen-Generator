@@ -350,6 +350,7 @@ def tombol_unduh(files: dict[str, bytes], key: str) -> None:
 
 
 DOK_PREVIEW = {"Surat Pesanan": "SP", "SHP": "SHP", "BAST": "BAST", "BAP": "BAP", "Invoice": "INV", "Kuitansi": "KUI"}
+DOK_PREVIEW = {k: v for k, v in DOK_PREVIEW.items() if v in cc.DOKUMEN}  # tab hanya untuk dokumen yang terdaftar di config
 
 
 def segmen(label: str, opsi: list[str], key: str) -> str:
