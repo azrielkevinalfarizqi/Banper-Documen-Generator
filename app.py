@@ -977,9 +977,10 @@ def halaman_batch() -> None:
         belum = sorted({r["perusahaan"] for r in records if COMPANIES[r["perusahaan"]]["direktur"].strip() in ("", "-")})
         if belum:
             st.warning(f"Nama direktur belum diisi untuk: {', '.join(belum)}. Dokumen akan tercetak “-”.")
-        judul("Preview pesanan pertama")
-        tampil_preview(records[0], key="prev_batch", tinggi=520)
-        st.caption("Membuat PDF butuh sekitar 3–6 detik per pesanan.")
+        judul("Preview pesanan")
+        opsi = [f"{r['id_pesanan']} — {r['nama_mi']}" for r in records]
+        pilih = st.selectbox("Pilih pesanan", opsi, key="prev_batch_pilih")
+        tampil_preview(records[opsi.index(pilih)], key="prev_batch", tinggi=520)
         if st.button(f"Simpan dan Buat PDF ({len(records)} pesanan)", type="primary", width="stretch"):
             proses_konfirmasi(pending)
 

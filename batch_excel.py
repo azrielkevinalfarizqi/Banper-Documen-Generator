@@ -130,7 +130,7 @@ def make_template_bytes(nama_perusahaan: list[str]) -> bytes:
     return buf.getvalue()
 
 
-def parse_upload(file) -> tuple[list[tuple[int, str, dict]], list[dict]]:
+def parse_upload(file, default_perusahaan: str = "") -> tuple[list[tuple[int, str, dict]], list[dict]]:
     """Baca Excel -> ([(no_baris_excel, perusahaan, input)], [error]).
 
     error = {"baris": n, "masalah": "..."}
@@ -153,7 +153,7 @@ def parse_upload(file) -> tuple[list[tuple[int, str, dict]], list[dict]]:
         for k in KOLOM_TANGGAL:
             inp[k] = _tgl_iso_ke_indonesia(inp[k])
         inp["harga_satuan"] = ""  # harga satuan tetap (default dari konfigurasi), tidak bisa diubah dari Excel
-        nama_p = str(row.get("perusahaan", "")).strip()
+        nama_p = str(row.get("perusahaan", "")).strip() or default_perusahaan
         if not nama_p:
             masalah.append("perusahaan kosong (pilih dari dropdown)")
         elif nama_p.lower() in lookup:
@@ -183,7 +183,7 @@ def parse_upload(file) -> tuple[list[tuple[int, str, dict]], list[dict]]:
             if q < 1:
                 raise ValueError
             inp["qty_paket"] = q
-        except ValueError:
+        except (ValueError, OverflowError):
             masalah.append(f"qty_paket harus angka ≥ 1 ({inp['qty_paket'] or 'kosong'})")
         if masalah:
             errors.append({"baris": baris, "masalah": "; ".join(masalah)})

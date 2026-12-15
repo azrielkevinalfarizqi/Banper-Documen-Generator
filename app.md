@@ -1,9 +1,10 @@
-"""Generator Dokumen Pengadaan (SP, SHP, BAST, Invoice, Kuitansi) multi-perusahaan.
+"""Generator Dokumen Pengadaan (SP, SHP, BAST, BAP, Invoice, Kuitansi) multi-perusahaan.
 
 Jalankan:  streamlit run app.py
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
 import io
 import json
@@ -112,7 +113,7 @@ def hero_global() -> None:
     html("""
 <div class="hero">
 <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8M8 9h2"/></svg></div>
-<div><h1>Generator Dokumen Pengadaan</h1><span>SP • SHP • BAST • Invoice • Kuitansi — Banper Menulis Siswa Kelas I dan II MI</span></div>
+<div><h1>Generator Dokumen Pengadaan</h1><span>SP • SHP • BAST • BAP • Invoice • Kuitansi — Banper Menulis Siswa Kelas I dan II MI</span></div>
 </div>""")
 
 
@@ -254,11 +255,11 @@ def seq_preview() -> int:
 # Helper
 # --------------------------------------------------------------------------- #
 def generate_files(record: dict, with_docx: bool = True, gabung: bool = True) -> dict[str, bytes]:
-    """Render 5 dokumen (SP, SHP, BAST, INV, KUI) -> {nama_file: bytes}. Melempar exception bila gagal."""
+    """Render 6 dokumen (SP, SHP, BAST, BAP, INV, KUI) -> {nama_file: bytes}. Melempar exception bila gagal."""
     ctx = build_context(record)
     kode_list = list(cc.DOKUMEN)
     docx_list = [de.render_docx(cc.template_path(record["perusahaan"], k), ctx) for k in kode_list]
-    pdfs = de.docx_to_pdfs(docx_list)  # satu kali jalan LibreOffice untuk kelima dokumen
+    pdfs = de.docx_to_pdfs(docx_list)  # satu kali jalan LibreOffice untuk semua dokumen
     out: dict[str, bytes] = {}
     for k, d, pdf in zip(kode_list, docx_list, pdfs):
         base = ol.nama_file(record, k)
@@ -272,7 +273,7 @@ def generate_files(record: dict, with_docx: bool = True, gabung: bool = True) ->
 
 @st.cache_data(show_spinner="Memperbarui preview…", max_entries=60)
 def preview_images(record_json: str, jenis: str) -> list[bytes]:
-    """Render SATU dokumen (SP/SHP/BAST/INV/KUI) menjadi gambar per halaman."""
+    """Render SATU dokumen (SP/SHP/BAST/BAP/INV/KUI) menjadi gambar per halaman."""
     import pymupdf
 
     record = json.loads(record_json)
@@ -348,7 +349,8 @@ def tombol_unduh(files: dict[str, bytes], key: str) -> None:
             col.download_button(label, b, file_name=n, mime=mime, key=f"{key}_{tipe}", width="stretch")
 
 
-DOK_PREVIEW = {"Surat Pesanan": "SP", "SHP": "SHP", "BAST": "BAST", "Invoice": "INV", "Kuitansi": "KUI"}
+DOK_PREVIEW = {"Surat Pesanan": "SP", "SHP": "SHP", "BAST": "BAST", "BAP": "BAP", "Invoice": "INV", "Kuitansi": "KUI"}
+DOK_PREVIEW = {k: v for k, v in DOK_PREVIEW.items() if v in cc.DOKUMEN}  # tab hanya untuk dokumen yang terdaftar di config
 
 
 def segmen(label: str, opsi: list[str], key: str) -> str:
@@ -450,7 +452,7 @@ def panel_hasil() -> None:
 # --------------------------------------------------------------------------- #
 # Tambah / kelola perusahaan
 # --------------------------------------------------------------------------- #
-TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ no_shp }}` `{{ no_bast }}` `{{ no_inv }}` `{{ no_kui }}`
+TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ no_shp }}` `{{ no_bast }}` `{{ no_bap }}` `{{ no_inv }}` `{{ no_kui }}`
 `{{ tanggal_sp }}` `{{ tanggal_nego }}` `{{ waktu_pengerjaan }}` `{{ waktu_penyelesaian }}` `{{ qty_paket }}`
 `{{ harga_satuan }}` `{{ total_harga }}` `{{ terbilang }}` `{{ nama_kepala_mi }}` `{{ nip_kepala_mi }}`
 `{{ alamat_mi }}` `{{ telp_mi }}` `{{ kota_mi }}` `{{ npsn_mi }}`
@@ -458,13 +460,13 @@ TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ 
 **Perusahaan:** `{{ nama_perusahaan }}` `{{ alamat_perusahaan }}` `{{ telp_perusahaan }}` `{{ npwp_perusahaan }}`
 `{{ nama_direktur }}` `{{ jabatan_direktur }}` (+ varian `_upper`)
 
-**BAST:** `{{ hari_terima }}` `{{ tgl_terima_dd }}` `{{ bulan_terima }}` `{{ tahun_terima }}` `{{ tanggal_pesan_num }}`
+**BAST & BAP:** `{{ hari_terima }}` `{{ tgl_terima_dd }}` `{{ bulan_terima }}` `{{ tahun_terima }}` `{{ tanggal_pesan_num }}`
 `{{ tanggal_terima_num }}` `{{ tempat_tanggal_bast }}`  •  **SHP:** `{{ hari_shp }}` `{{ tgl_shp_dd }}` `{{ bulan_shp }}`
 `{{ tahun_shp }}` `{{ tanggal_sp_hari }}` `{{ tahun_sp }}` `{{ tempat_tanggal_shp }}`
 
 **Invoice:** `{{ tanggal_inv_num }}` `{{ nama_bank_va }}` `{{ nomor_va }}` `{{ metode_pengiriman }}`
 `{{ catatan_pesanan }}` `{{ harga_sblm_ppn_satuan }}` `{{ ppn_satuan }}` `{{ total_sblm_ppn }}` `{{ dpp_lain }}` `{{ ppn_total }}`
-`{{ ong_dpp }}` `{{ ong_ppn }}` `{{ dpp_pph }}` `{{ pph22 }}` `{{ ong_dpp_pph }}` `{{ ong_pph22 }}` `{{ grand_total }}`
+`{{ ong_dpp }}` `{{ ong_ppn }}` `{{ dpp_pph }}` `{{ pph22 }}` `{{ ong_dpp_pph }}` `{{ ong_pph22 }}` `{{ grand_total }}` `{{ harga_satuan_inv }}` `{{ total_harga_inv }}`
 `{{ grand_terbilang }}`  •  **Kuitansi:** `{{ tanggal_bayar_num }}` `{{ status_bayar }}` `{{ r badge_status }}` (tanpa spasi: `{{r badge_status }}`)"""
 
 KOP_ATAU_SENDIRI = ["Unggah kop surat saja (semua dokumen dibuat otomatis)",
@@ -482,7 +484,7 @@ def _validasi_docx(file, label: str) -> None:
 def pasang_template(nama: str, mode: str, kop_file, doc_files: dict | None = None) -> str:
     """Simpan & validasi template perusahaan `nama` (harus sudah terdaftar di COMPANIES).
 
-    mode "kop"    : kop diunggah -> kelima dokumen dibuat otomatis di atasnya.
+    mode "kop"    : kop diunggah -> semua dokumen dibuat otomatis di atasnya.
     mode "sendiri": dokumen yang diunggah dipakai apa adanya; sisanya dibuat dari kop yang ada.
     Mengembalikan pesan sukses; raise ValueError bila gagal.
     """
@@ -553,7 +555,372 @@ def form_template_upload(nama: str, key: str) -> tuple[str, object, dict]:
         kop = st.file_uploader("Kop surat (.docx) — halaman kosong yang berisi kop/header perusahaan", type=["docx"],
                                key=f"kop_{key}")
         st.caption("Sama seperti file `korp_surat_*.docx`. Area kop dideteksi otomatis, lalu Surat Pesanan, SHP, "
-                   "BAST, Invoice, dan Kuitansi disusun di bawahnya.")
+                   "BAST, BAP, Invoice, dan Kuitansi disusun di bawahnya.")
+    else:
+        mode = "sendiri"
+        st.caption("Unggah hanya dokumen yang ingin Anda ganti. Yang tidak diunggah dibuat otomatis dari kop surat.")
+        cols = st.columns(3)
+        for i, (kode, label) in enumerate(cc.DOKUMEN.items()):
+            docs[kode] = cols[i % 3].file_uploader(f"{label} (.docx)", type=["docx"], key=f"{kode.lower()}_{key}")
+        kop = st.file_uploader("Kop surat (opsional, untuk dokumen yang dibuat otomatis)", type=["docx"],
+                               key=f"kop_{key}")
+        with st.expander("Daftar tag Jinja2 yang bisa dipakai"):
+            st.markdown(TAG_BANTUAN)
+    return mode, kop, docs
+
+
+def form_tambah_perusahaan(key: str = "baru", select_key: str | None = None) -> None:
+    """Form perusahaan baru. `select_key` = key dropdown yang harus otomatis memilih perusahaan baru."""
+    st.markdown("Isi data perusahaan, lalu unggah template-nya.")
+    c1, c2 = st.columns(2)
+    nama = c1.text_input(f"Nama pendek (tampil di dropdown){WAJIB}", key=f"n_{key}", placeholder="mis. Sinar Jaya")
+    resmi = c2.text_input(f"Nama resmi perusahaan{WAJIB}", key=f"r_{key}", placeholder="mis. CV Sinar Jaya Makmur")
+    c3, c4 = st.columns(2)
+    direktur = c3.text_input("Nama direktur (penandatangan penyedia)", key=f"d_{key}")
+    jabatan = c4.text_input("Jabatan", value="Direktur", key=f"j_{key}")
+    alamat = st.text_input("Alamat perusahaan (untuk BAST, BAP & Invoice)", key=f"a_{key}")
+    c5, c6, c7 = st.columns(3)
+    telp = c5.text_input("No. telepon", key=f"t_{key}")
+    npwp = c6.text_input("NPWP", key=f"w_{key}")
+    kode = c7.text_input(f"Kode pada nomor dokumen{WAJIB}", key=f"k_{key}", placeholder="mis. SJM",
+                         help="Singkatan perusahaan yang muncul pada nomor, mis. 001/SP/SP001/**SJM**/XII/2026")
+    mode, kop, docs = form_template_upload("baru", key)
+
+    if st.button("Simpan perusahaan & pasang template", type="primary", key=f"simpan_{key}"):
+        nama = nama.strip()
+        if not nama or not resmi.strip() or not kode.strip():
+            st.error("Nama pendek, nama resmi, dan kode nomor wajib diisi.")
+            return
+        if nama in COMPANIES:
+            st.error(f"Perusahaan “{nama}” sudah ada. Gunakan nama lain atau ubah lewat menu Perusahaan & Template.")
+            return
+        data = dict(nama_resmi=resmi.strip(), direktur=direktur.strip() or "-", jabatan=jabatan.strip() or "Direktur",
+                    alamat=alamat.strip() or "-", telp=telp.strip() or "-", npwp=npwp.strip() or "-",
+                    kode_nomor=kode.strip().upper(), custom_docs=[], **cc.new_company_paths(nama))
+        data.update(kode_manual=True)
+        cc.save_company(nama, data)
+        COMPANIES.clear(); COMPANIES.update(cc.load_companies())
+        try:
+            with st.spinner("Memasang template…"):
+                pesan = pasang_template(nama, mode, kop, docs)
+        except ValueError as exc:
+            cc.delete_company(nama)  # batalkan pendaftaran agar tidak ada perusahaan tanpa template
+            COMPANIES.clear(); COMPANIES.update(cc.load_companies())
+            st.error(str(exc))
+            return
+        if select_key:  # dipilih otomatis pada run berikutnya (key widget tidak boleh diubah setelah dibuat)
+            st.session_state["_next_" + select_key] = nama
+        st.session_state["flash"] = f"Perusahaan **{nama}** ditambahkan. {pesan}"
+        st.rerun()
+
+
+def pilih_otomatis(select_key: str) -> None:
+    nxt = st.session_state.pop("_next_" + select_key, None)
+    if nxt in COMPANIES:
+        st.session_state[select_key] = nxt
+
+
+# --------------------------------------------------------------------------- #
+# Data madrasah (dropdown cari + isi alamat otomatis)
+# --------------------------------------------------------------------------- #
+FILE_MADRASAH = "data-penerima-banpem-kemenag"  # .xlsx / .xls / .csv, taruh di folder app atau folder data/
+WAJIB = " :red[\\*]"  # tanda bintang merah pada label kolom wajib
+# selectbox versi baru bisa menerima ketikan yang tidak ada di daftar
+_BISA_KETIK_BARU = "accept_new_options" in inspect.signature(st.selectbox).parameters
+
+
+def cari_file_madrasah() -> Path | None:
+    app_dir = Path(__file__).resolve().parent
+    for base in (app_dir, app_dir / "data", Path(cc.DATA_DIR), Path(cc.BASE_DIR)):
+        for ext in ("xlsx", "xls", "csv"):
+            hit = sorted(Path(base).glob(f"{FILE_MADRASAH}*.{ext}"))
+            if hit:
+                return hit[0]
+    return None
+
+
+def _kolom(df: pd.DataFrame, *nama: str) -> str | None:
+    peta = {str(c).strip().lower(): c for c in df.columns}
+    for n in nama:
+        if n.lower() in peta:
+            return peta[n.lower()]
+    return None
+
+
+def kapital_awal(teks: str) -> str:
+    """Huruf pertama tiap kata besar, selebihnya kecil: 'KAB. SIDOARJO' / 'kota surabaya' -> 'Kab. Sidoarjo' / 'Kota Surabaya'."""
+    return re.sub(r"[A-Za-z]+", lambda m: m.group(0).capitalize(), str(teks or "").strip())
+
+
+def gabung_alamat(*bagian: str) -> str:
+    """Gabungkan alamat, desa, kecamatan, kab/kota; bagian yang sudah tercakup di teks sebelumnya dilewati."""
+    hasil: list[str] = []
+    for teks in bagian:
+        t = str(teks).strip()
+        if t and t != "-" and t.lower() not in ", ".join(hasil).lower():
+            hasil.append(t)
+    return ", ".join(hasil)
+
+
+@st.cache_data(show_spinner="Memuat data madrasah…")
+def muat_madrasah(path_str: str, mtime: float) -> dict[str, dict]:
+    """{label dropdown: {nama, alamat}}. `mtime` hanya agar cache diperbarui saat file diganti."""
+    p = Path(path_str)
+    df = pd.read_csv(p, dtype=str) if p.suffix.lower() == ".csv" else pd.read_excel(p, dtype=str)
+    df = df.fillna("")
+    k_nama = _kolom(df, "Nama Madrasah", "Nama")
+    if k_nama is None:
+        raise ValueError("kolom “Nama Madrasah” tidak ditemukan di file.")
+    k = {x: _kolom(df, x) for x in ("NPSN", "Kabupaten/Kota", "Kecamatan", "Desa/Kelurahan", "Alamat")}
+    hasil: dict[str, dict] = {}
+    for r in df.to_dict("records"):
+        nama = str(r[k_nama]).strip()
+        if not nama:
+            continue
+        g = lambda x: str(r[k[x]]).strip() if k[x] else ""
+        lokasi = ", ".join(x for x in (g("Kecamatan"), g("Kabupaten/Kota")) if x)
+        label = nama + (f" — {lokasi}" if lokasi else "") + (f" (NPSN {g('NPSN')})" if g("NPSN") else "")
+        if label in hasil:  # label kembar -> beri nomor agar tetap unik
+            n = 2
+            while f"{label} #{n}" in hasil:
+                n += 1
+            label = f"{label} #{n}"
+        hasil[label] = {"nama": nama, "npsn": g("NPSN"),
+                        "kota": kapital_awal(g("Kabupaten/Kota")),
+                        "alamat": gabung_alamat(g("Alamat"), g("Desa/Kelurahan"), g("Kecamatan"), g("Kabupaten/Kota"))}
+    return hasil
+
+
+_FILE_MI = cari_file_madrasah()
+MADRASAH: dict[str, dict] = {}
+MADRASAH_ERR: str | None = None
+if _FILE_MI:
+    try:
+        MADRASAH = muat_madrasah(str(_FILE_MI), _FILE_MI.stat().st_mtime)
+    except Exception as exc:
+        MADRASAH_ERR = str(exc)
+
+
+def isi_alamat_madrasah() -> None:
+    """Callback dropdown: isi alamat, NPSN, dan Kota/Kab. dari data madrasah yang dipilih."""
+    rec = MADRASAH.get(st.session_state.get("f_madrasah"))
+    if rec:
+        st.session_state["f_alamat_mi"] = rec["alamat"]
+        st.session_state["f_npsn_mi"] = rec.get("npsn", "")
+        st.session_state["f_kota_mi"] = rec.get("kota", "")
+
+
+def input_nama_madrasah() -> str:
+    label = f"Nama Madrasah Ibtidaiyah{WAJIB}"
+    manual_ph = "mis. MI Negeri 1 Sidoarjo"
+    if not MADRASAH:
+        if MADRASAH_ERR:
+            st.warning(f"Data madrasah gagal dimuat: {MADRASAH_ERR}")
+        else:
+            st.caption(f"File {FILE_MADRASAH}.xlsx belum ditemukan, jadi nama diisi manual. "
+                       "Simpan file itu di folder aplikasi agar nama madrasah muncul sebagai dropdown.")
+        return st.text_input(label, key="f_nama_mi", placeholder=manual_ph)
+    if not _BISA_KETIK_BARU and st.checkbox("Madrasah tidak ada di daftar (isi manual)", key="f_manual"):
+        return st.text_input(label, key="f_nama_mi", placeholder=manual_ph)
+    opsi = dict(options=list(MADRASAH), index=None, key="f_madrasah", on_change=isi_alamat_madrasah,
+                placeholder="Ketik nama madrasah untuk mencari")
+    if _BISA_KETIK_BARU:
+        opsi["accept_new_options"] = True
+    pilih = st.selectbox(label, **opsi)
+    rec = MADRASAH.get(pilih)
+    return rec["nama"] if rec else (pilih or "")
+
+
+# --------------------------------------------------------------------------- #
+# Waktu pengerjaan (angka -> "7 (tujuh) hari") & waktu penyelesaian (dropdown tanggal; semua hari dihitung)
+# --------------------------------------------------------------------------- #
+_SATUAN = ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"]
+_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
+          "November", "Desember"]
+_HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+
+
+def terbilang_angka(n: int) -> str:
+    """0-999 -> kata ('7' -> 'tujuh', '14' -> 'empat belas', '21' -> 'dua puluh satu')."""
+    if n < 12:
+        return _SATUAN[n]
+    if n < 20:
+        return f------------------------------------------------- #
+def proses_konfirmasi(pending: dict) -> None:
+    """Simpan + generate. Nomor dicek ulang agar tidak duplikat."""
+    seq_sekarang = DB.next_sequence()
+    if seq_sekarang != pending["seq_awal"]:
+        # ada pesanan baru dari user lain -> nomor berubah, minta periksa lagi
+        seq_preview.clear()
+        st.session_state["peringatan"] = ("Nomor diperbarui karena ada pesanan baru yang tersimpan. "
+                                          "Periksa nomor pada preview, lalu simpan lagi.")
+        st.rerun()
+
+    records = pending["records"]
+    hasil_files: dict[str, bytes] = {}
+    bar = st.progress(0.0, text="Membuat dokumen…")
+    try:
+        for i, rec in enumerate(records):
+            files = generate_files(rec, with_docx=True, gabung=len(records) == 1)
+            folder = safe_filename(rec["perusahaan"]) + "/" if len(records) > 1 else ""
+            hasil_files.update({folder + n: b for n, b in files.items()})
+            bar.progress((i + 1) / len(records), text=f"Membuat dokumen {i + 1}/{len(records)}…")
+    except Exception as exc:
+        bar.empty()
+        st.error(f"Gagal membuat dokumen, **data belum disimpan**: {exc}")
+        return
+    try:
+        DB.append(records)
+    except NomorBentrok:
+        bar.empty()
+        seq_preview.clear()
+        st.error("Nomor bentrok dengan pesanan yang baru disimpan user lain. Silakan simpan ulang.")
+        return
+    except Exception as exc:
+        bar.empty()
+        st.error(f"Gagal menyimpan ke {DB.mode}: {exc}")
+        return
+    bar.empty()
+    seq_preview.clear()
+    st.session_state["hasil"] = {"records": records, "files": hasil_files}
+    st.rerun()
+
+
+def panel_hasil() -> None:
+    h = st.session_state["hasil"]
+    recs, files = h["records"], h["files"]
+    st.success(f"Selesai. {len(recs)} pesanan tersimpan di {DB.mode} dan dokumen siap diunduh.")
+    if len(recs) == 1:
+        r = recs[0]
+        st.markdown(f"**{r['id_pesanan']}** — {r['nama_mi']}")
+        kotak_nomor(r)
+        tombol_unduh(files, key=r["id_pesanan"])
+    else:
+        pdfs = {n: b for n, b in files.items() if n.endswith(".pdf")}
+        d1, d2 = st.columns(2)
+        d1.download_button(f"Unduh semua PDF ({len(pdfs)} file, ZIP)", de.make_zip(pdfs),
+                           file_name="Dokumen_batch_pdf.zip", mime="application/zip", type="primary",
+                           key="zip_pdf", width="stretch")
+        d2.download_button("Unduh semua DOCX (ZIP)", de.make_zip({n: b for n, b in files.items() if n.endswith('.docx')}),
+                           file_name="Dokumen_batch_docx.zip", mime="application/zip", key="zip_docx",
+                           width="stretch")
+        st.dataframe(pd.DataFrame(recs)[[c for c in ["id_pesanan", "perusahaan", "nama_mi", "no_sp", "no_shp", "no_bast", "no_bap", "no_inv", "no_kui", "total_harga"] if c in recs[0]]],
+                     width="stretch", hide_index=True)
+    st.write("")
+    if st.button("Buat pesanan baru"):
+        st.session_state.pop("hasil", None)
+        for k in [k for k in st.session_state if str(k).startswith("f_")]:  # kosongkan isian form
+            del st.session_state[k]
+        st.rerun()
+
+
+# --------------------------------------------------------------------------- #
+# Tambah / kelola perusahaan
+# --------------------------------------------------------------------------- #
+TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ no_shp }}` `{{ no_bast }}` `{{ no_bap }}` `{{ no_inv }}` `{{ no_kui }}`
+`{{ tanggal_sp }}` `{{ tanggal_nego }}` `{{ waktu_pengerjaan }}` `{{ waktu_penyelesaian }}` `{{ qty_paket }}`
+`{{ harga_satuan }}` `{{ total_harga }}` `{{ terbilang }}` `{{ nama_kepala_mi }}` `{{ nip_kepala_mi }}`
+`{{ alamat_mi }}` `{{ telp_mi }}` `{{ kota_mi }}` `{{ npsn_mi }}`
+
+**Perusahaan:** `{{ nama_perusahaan }}` `{{ alamat_perusahaan }}` `{{ telp_perusahaan }}` `{{ npwp_perusahaan }}`
+`{{ nama_direktur }}` `{{ jabatan_direktur }}` (+ varian `_upper`)
+
+**BAST:** `{{ hari_terima }}` `{{ tgl_terima_dd }}` `{{ bulan_terima }}` `{{ tahun_terima }}` `{{ tanggal_pesan_num }}`
+`{{ tanggal_terima_num }}` `{{ tempat_tanggal_bast }}`  •  **BAP:** `{{ no_bap }}` `{{ metode_pengiriman }}` (tanggal & tempat sama dengan BAST)  •  **SHP:** `{{ hari_shp }}` `{{ tgl_shp_dd }}` `{{ bulan_shp }}`
+`{{ tahun_shp }}` `{{ tanggal_sp_hari }}` `{{ tahun_sp }}` `{{ tempat_tanggal_shp }}`
+
+**Invoice:** `{{ tanggal_inv_num }}` `{{ nama_bank_va }}` `{{ nomor_va }}` `{{ metode_pengiriman }}`
+`{{ catatan_pesanan }}` `{{ harga_sblm_ppn_satuan }}` `{{ ppn_satuan }}` `{{ total_sblm_ppn }}` `{{ dpp_lain }}` `{{ ppn_total }}`
+`{{ ong_dpp }}` `{{ ong_ppn }}` `{{ dpp_pph }}` `{{ pph22 }}` `{{ ong_dpp_pph }}` `{{ ong_pph22 }}` `{{ grand_total }}`
+`{{ grand_terbilang }}`  •  **Kuitansi:** `{{ tanggal_bayar_num }}` `{{ status_bayar }}` `{{ r badge_status }}` (tanpa spasi: `{{r badge_status }}`)"""
+
+KOP_ATAU_SENDIRI = ["Unggah kop surat saja (semua dokumen dibuat otomatis)",
+                    "Unggah template dokumen sendiri (sudah bertag)"]
+
+
+def _validasi_docx(file, label: str) -> None:
+    try:
+        from docx import Document
+        Document(io.BytesIO(file.getvalue()))
+    except Exception:
+        raise ValueError(f"File {label} bukan dokumen .docx yang valid.")
+
+
+def pasang_template(nama: str, mode: str, kop_file, doc_files: dict | None = None) -> str:
+    """Simpan & validasi template perusahaan `nama` (harus sudah terdaftar di COMPANIES).
+
+    mode "kop"    : kop diunggah -> semua dokumen dibuat otomatis di atasnya.
+    mode "sendiri": dokumen yang diunggah dipakai apa adanya; sisanya dibuat dari kop yang ada.
+    Mengembalikan pesan sukses; raise ValueError bila gagal.
+    """
+    c = COMPANIES.get(nama)
+    if c is None:
+        raise ValueError("Perusahaan belum terdaftar.")
+    doc_files = {k: f for k, f in (doc_files or {}).items() if f is not None}
+    paths = {k: cc.BASE_DIR / c[f"{k.lower()}_template"] for k in cc.DOKUMEN}
+    kop_path = cc.BASE_DIR / c["kop_template"]
+    kop_path.parent.mkdir(parents=True, exist_ok=True)
+    for pth in paths.values():
+        pth.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        kop_tmp = tmp / "kop.docx"
+        if kop_file is not None:
+            _validasi_docx(kop_file, "kop surat")
+            kop_tmp.write_bytes(kop_file.getvalue())
+
+        if mode == "kop":
+            if kop_file is None:
+                raise ValueError("Unggah file kop surat (.docx) terlebih dahulu.")
+            outs = {k: tmp / f"{k}.docx" for k in cc.DOKUMEN}
+            m = cdt.build_documents_from_letterhead(kop_tmp, outs, nama)
+            shutil.copy(kop_tmp, kop_path)
+            for k, tmp_out in outs.items():
+                shutil.copy(tmp_out, paths[k])
+            cc.save_company(nama, {"custom_docs": []})
+            return f"Kop surat terpasang. {len(outs)} dokumen dibuat otomatis."
+
+        # ---- mode "sendiri" ----
+        if not doc_files and kop_file is None:
+            raise ValueError("Unggah minimal satu template dokumen (atau kop surat).")
+        ctx = cdt._sample_context(nama)
+        for kode, f in doc_files.items():
+            _validasi_docx(f, f"template {kode}")
+            t = tmp / f"{kode}.docx"
+            t.write_bytes(f.getvalue())
+            try:
+                de.validate_template(t, ctx)
+            except Exception as exc:
+                raise ValueError(f"Template {kode} tidak valid — periksa tag Jinja2 `{{{{ ... }}}}`. Detail: {exc}")
+        # kop sumber untuk dokumen yang tidak diunggah
+        if kop_file is not None:
+            shutil.copy(kop_tmp, kop_path)
+        elif not kop_path.exists():
+            cdt.make_dummy_kop(kop_path, c["nama_resmi"], c.get("alamat", ""))
+        lama = set(c.get("custom_docs", []))
+        auto = {k: tmp / f"auto_{k}.docx" for k in cc.DOKUMEN if k not in doc_files and k not in lama}
+        if auto:
+            cdt.build_documents_from_letterhead(kop_path, auto, nama)
+            for k, tmp_out in auto.items():
+                shutil.copy(tmp_out, paths[k])
+        for k in doc_files:
+            shutil.copy(tmp / f"{k}.docx", paths[k])
+        cc.save_company(nama, {"custom_docs": sorted(lama | set(doc_files))})
+        return (f"Template kustom terpasang: {', '.join(doc_files) or '-'}."
+                + (f" Dokumen lain dibuat otomatis dari kop: {', '.join(auto)}." if auto else ""))
+
+
+def form_template_upload(nama: str, key: str) -> tuple[str, object, dict]:
+    """Widget unggah template. Mengembalikan (mode, file_kop, {kode: file})."""
+    mode_label = st.radio("Cara menyediakan template", KOP_ATAU_SENDIRI, key=f"mode_{key}")
+    docs: dict = {}
+    if mode_label == KOP_ATAU_SENDIRI[0]:
+        mode = "kop"
+        kop = st.file_uploader("Kop surat (.docx) — halaman kosong yang berisi kop/header perusahaan", type=["docx"],
+                               key=f"kop_{key}")
+        st.caption("Sama seperti file `korp_surat_*.docx`. Area kop dideteksi otomatis, lalu Surat Pesanan, SHP, "
+                   "BAST, BAP, Invoice, dan Kuitansi disusun di bawahnya.")
     else:
         mode = "sendiri"
         st.caption("Unggah hanya dokumen yang ingin Anda ganti. Yang tidak diunggah dibuat otomatis dari kop surat.")
@@ -730,7 +1097,8 @@ def input_nama_madrasah() -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Waktu pengerjaan (angka -> "7 (tujuh) hari kerja") & waktu penyelesaian (dropdown tanggal hari kerja)
+# Waktu pengerjaan (angka -> "7 (tujuh) hari") & waktu penyelesaian (dropdown tanggal)
+# Semua hari dihitung: Rabu + 5 hari = Senin (akhir pekan & tanggal merah tidak dilewati).
 # --------------------------------------------------------------------------- #
 _SATUAN = ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"]
 _BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
@@ -755,23 +1123,18 @@ def terbilang_angka(n: int) -> str:
 
 
 def teks_hari_kerja(n: int) -> str:
-    """7 -> '7 (tujuh) hari kerja'."""
-    return f"{n} ({terbilang_angka(n)}) hari kerja"
+    """7 -> '7 (tujuh) hari'."""
+    return f"{n} ({terbilang_angka(n)}) hari"
 
 
 def tambah_hari_kerja(mulai: date, n: int) -> date:
-    """Tanggal setelah n hari kerja (Senin-Jumat) dihitung dari `mulai`; hari libur nasional tidak diperhitungkan."""
-    d, sisa = mulai, n
-    while sisa > 0:
-        d += timedelta(days=1)
-        if d.weekday() < 5:
-            sisa -= 1
-    return d
+    """Tanggal setelah n hari berturut-turut dari `mulai` (semua hari dihitung)."""
+    return mulai + timedelta(days=int(n))
 
 
 def daftar_hari_kerja(mulai: date, n: int) -> list[date]:
-    """Pilihan dropdown: hari kerja setelah `mulai`, cukup panjang untuk memuat tanggal bawaan (mulai + n hari kerja)."""
-    return [tambah_hari_kerja(mulai, i) for i in range(1, max(60, n + 15) + 1)]
+    """Pilihan dropdown tanggal penyelesaian: hari-hari setelah `mulai`, cukup panjang untuk memuat mulai + n hari."""
+    return [mulai + timedelta(days=i) for i in range(1, max(60, n + 15) + 1)]
 
 
 def fmt_tgl_panjang(d: date) -> str:
@@ -829,8 +1192,6 @@ def halaman_form() -> None:
                 ongkir = b2.number_input("Ongkos kirim (Rp)", min_value=0, value=0, step=1000, key="f_ongkir")
                 harga = cc.HARGA_SATUAN_DEFAULT  # harga satuan tetap, tidak diubah dari form
                 kena_ppn = st.checkbox("Harga sudah termasuk PPN 12%", value=True, key="f_ppn")
-                tarif_pph = st.number_input("PPh Pasal 22 (%)", min_value=0.0, max_value=100.0, step=0.1,
-                                            value=float(ol.TARIF_PPH22_DEFAULT), format="%.2f", key="f_pph")
             with st.expander("5. Tanggal Dokumen", expanded=True):
                 d1, d2 = st.columns(2)
                 tanggal_sp = d1.date_input(f"Tanggal SP{WAJIB}", value=date.today(), format="DD/MM/YYYY", key="f_tgl_sp")
@@ -843,17 +1204,17 @@ def halaman_form() -> None:
                 tgl_bayar = d6.date_input("Tanggal pembayaran", value=None, format="DD/MM/YYYY", key="f_tgl_bayar")
             with st.expander("6. Pelaksanaan dan Pengiriman", expanded=True):
                 w1, w2 = st.columns(2)
-                hari = int(w1.number_input(f"Waktu pengerjaan pesanan (hari kerja){WAJIB}", min_value=1, max_value=365,
+                hari = int(w1.number_input(f"Waktu pengerjaan pesanan (hari){WAJIB}", min_value=1, max_value=365,
                                            value=7, step=1, key="f_wp_hari"))
                 wp = teks_hari_kerja(hari)
                 tsp = tanggal_sp or date.today()
                 opsi_selesai = daftar_hari_kerja(tsp, hari)
-                # key memuat tanggal SP & jumlah hari -> pilihan otomatis kembali ke SP + n hari kerja saat keduanya berubah
+                # key memuat tanggal SP & jumlah hari -> pilihan otomatis kembali ke SP + n hari saat keduanya berubah
                 tgl_selesai = w2.selectbox(f"Waktu penyelesaian pesanan{WAJIB}", opsi_selesai,
                                            index=opsi_selesai.index(tambah_hari_kerja(tsp, hari)),
                                            format_func=fmt_tgl_hari, key=f"f_wps_{tsp:%Y%m%d}_{hari}")
                 wps = fmt_tgl_panjang(tgl_selesai)
-                st.caption(f"Tertulis di dokumen: **{wp}**, selesai **{wps}**. ")
+                st.caption(f"Tertulis di dokumen: **{wp}**, selesai **{wps}**. Semua hari dihitung, termasuk akhir pekan dan tanggal merah.")
                 metode = st.selectbox("Metode pengiriman", ol.METODE_KIRIM, key="f_metode")
                 catatan = st.text_area("Catatan pesanan", key="f_catatan", height=70,
                                        placeholder="mis. Barang dikirim sebelum jam 12.00")
@@ -872,7 +1233,7 @@ def halaman_form() -> None:
             alamat_mi=alamat_mi, telp_mi=telp_mi, kota_mi=kota_mi, tanggal_terima=tgl_terima,
             npsn_mi=npsn_mi, npwp_mi=npwp_mi, tanggal_shp=tgl_shp, tanggal_invoice=tgl_inv, tanggal_bayar=tgl_bayar,
             batas_waktu_bayar=batas, metode_pengiriman=metode,
-            catatan_pesanan=catatan, ongkir=ongkir, kena_ppn=kena_ppn, tarif_pph22=tarif_pph))
+            catatan_pesanan=catatan, ongkir=ongkir, kena_ppn=kena_ppn))
         errors = ol.validasi_input(inp)
         seq = seq_preview()
 
@@ -931,15 +1292,13 @@ def halaman_batch() -> None:
                                file_name="template_batch_pesanan.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                width="stretch")
-            default = st.selectbox("Perusahaan default (untuk baris yang kolom `perusahaan`-nya kosong)",
-                                   list(COMPANIES))
         with st.expander("Unggah File Excel", expanded=True):
             up = st.file_uploader("File Excel yang sudah diisi (.xlsx)", type=["xlsx"])
         if up is None:
             st.session_state.pop("pending", None)
         else:
             try:
-                ok, errors = batch_excel.parse_upload(up, default)
+                ok, errors = batch_excel.parse_upload(up)
             except Exception as exc:
                 st.error(f"File tidak dapat dibaca: {exc}")
                 ok, errors = [], []
@@ -1022,7 +1381,7 @@ def migrasi_riwayat_lama() -> None:
 
 def halaman_riwayat() -> None:
     tampilkan_peringatan()
-    hint("Cari pesanan lama dan cetak ulang dokumennya kapan saja.")
+    hint("Cari pesanan lama dan cetak ulang dokumennya kapan saja. Bisa memilih banyak baris sekaligus.")
     if DB is None:
         st.error(f"Database belum terhubung: {DB_ERROR}")
         return
@@ -1046,35 +1405,67 @@ def halaman_riwayat() -> None:
         df = df[df.apply(lambda r: q in " ".join(map(str, r.values)).lower(), axis=1)]
     st.caption(f"{len(df)} pesanan • sumber data: {DB.mode}")
     tampil = ["timestamp", "id_pesanan", "perusahaan", "nama_mi", "tanggal_sp", "qty_paket", "total_harga", "no_sp"]
+    # Pilihan tabel disimpan sebagai nomor urut baris, jadi harus dikosongkan bila isi tabel berubah
+    # (pencarian, filter perusahaan, jumlah data) agar tidak menunjuk baris yang sudah tidak ada.
+    tanda = hashlib.md5(f"{cari}|{sorted(filter_p)}|{len(df)}".encode()).hexdigest()[:8]
     ev = st.dataframe(df[tampil], hide_index=True, width="stretch", on_select="rerun",
-                      selection_mode="single-row", key=f"tabel_riwayat_{st.session_state.get('versi_riwayat', 0)}")
-    idx = ev.selection.rows if ev and ev.selection else []
+                      selection_mode="multi-row",
+                      key=f"tabel_riwayat_{st.session_state.get('versi_riwayat', 0)}_{tanda}")
+    idx = [i for i in (ev.selection.rows if ev and ev.selection else []) if 0 <= i < len(df)]
     if not idx:
-        st.info("Pilih satu baris pada tabel untuk mencetak ulang atau menghapus.")
+        st.info("Pilih satu atau beberapa baris pada tabel untuk mencetak ulang atau menghapus.")
         return
-    rec = df.iloc[idx[0]].to_dict()
-    judul(f"{esc(str(rec['id_pesanan']))} — {esc(str(rec['nama_mi']))}")
-    kunci = kunci_riwayat(rec)
-    yakin = st.checkbox("Saya yakin ingin menghapus pesanan ini secara permanen (tidak bisa dibatalkan)",
-                        key=f"yakin_{kunci}")
-    if st.button("Hapus permanen", key=f"hapus_{kunci}", disabled=not yakin):
-        hapus_riwayat(rec)
+    recs = [df.iloc[i].to_dict() for i in idx]
+    banyak = len(recs) > 1
+    if banyak:
+        judul(f"{len(recs)} pesanan dipilih")
+        st.caption(", ".join(f"{r['id_pesanan']} ({r['nama_mi']})" for r in recs))
+    else:
+        judul(f"{esc(str(recs[0]['id_pesanan']))} — {esc(str(recs[0]['nama_mi']))}")
+    kunci = hashlib.md5("|".join(sorted(kunci_riwayat(r) for r in recs)).encode()).hexdigest()[:12]
+    hilang = sorted({str(r["perusahaan"]) for r in recs if r["perusahaan"] not in COMPANIES})
+    if hilang:
+        st.error("Perusahaan tidak ada lagi di konfigurasi: " + ", ".join(f"“{p}”" for p in hilang)
+                 + ". Dokumen pesanan tersebut tidak bisa disiapkan.")
+
+    yakin = st.checkbox(
+        f"Saya yakin ingin menghapus {len(recs)} pesanan ini secara permanen (tidak bisa dibatalkan)" if banyak
+        else "Saya yakin ingin menghapus pesanan ini secara permanen (tidak bisa dibatalkan)",
+        key=f"yakin_{kunci}")
+    b1, b2 = st.columns(2)
+    siapkan = b1.button("Siapkan dokumen", key=f"siapkan_{kunci}", disabled=bool(hilang), width="stretch")
+    hapus = b2.button("Hapus permanen", key=f"hapus_{kunci}", type="primary", disabled=not yakin, width="stretch")
+
+    if hapus:
+        for r in recs:
+            hapus_riwayat(r)
         st.session_state.pop("reprint", None)
         st.session_state["versi_riwayat"] = st.session_state.get("versi_riwayat", 0) + 1  # kosongkan pilihan tabel
-        st.session_state["flash"] = f"Pesanan {rec['id_pesanan']} dihapus permanen."
+        st.session_state["flash"] = (f"{len(recs)} pesanan dihapus permanen." if banyak
+                                     else f"Pesanan {recs[0]['id_pesanan']} dihapus permanen.")
         st.rerun()
-    if rec["perusahaan"] not in COMPANIES:
-        st.error(f"Perusahaan “{rec['perusahaan']}” tidak ada lagi di konfigurasi.")
-        return
-    if st.button("Siapkan dokumen", type="primary"):
+    if siapkan:
         try:
-            with st.spinner("Membuat dokumen…"):
-                st.session_state["reprint"] = (rec["id_pesanan"], generate_files(rec))
+            with st.spinner(f"Membuat dokumen… ({len(recs)} pesanan)" if banyak else "Membuat dokumen…"):
+                hasil = {}
+                for r in recs:
+                    hasil.update(generate_files(r))
+            st.session_state["reprint"] = (kunci, hasil)
         except Exception as exc:
             st.error(f"Gagal: {exc}")
     rp = st.session_state.get("reprint")
-    if rp and rp[0] == rec["id_pesanan"]:
-        tombol_unduh(rp[1], key=f"re_{rec['id_pesanan']}")
+    if rp and rp[0] == kunci:
+        if not banyak:
+            tombol_unduh(rp[1], key=f"re_{kunci}")
+        else:
+            st.success(f"Dokumen {len(recs)} pesanan siap diunduh.")
+            d1, d2 = st.columns(2)
+            d1.download_button("Unduh semua PDF (ZIP)", de.make_zip({n: b for n, b in rp[1].items() if n.endswith(".pdf")}),
+                               file_name="Dokumen_riwayat_pdf.zip", mime="application/zip", key=f"re_pdf_{kunci}",
+                               width="stretch")
+            d2.download_button("Unduh semua DOCX (ZIP)", de.make_zip({n: b for n, b in rp[1].items() if n.endswith(".docx")}),
+                               file_name="Dokumen_riwayat_docx.zip", mime="application/zip", key=f"re_docx_{kunci}",
+                               width="stretch")
 
 
 # --------------------------------------------------------------------------- #
