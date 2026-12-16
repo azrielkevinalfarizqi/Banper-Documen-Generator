@@ -24,7 +24,7 @@ import create_dummy_templates as cdt
 import doc_engine as de
 import order_logic as ol
 from sheets_db import NomorBentrok, get_db
-from utils import format_ribuan, safe_filename
+from utils import format_ribuan, safe_filename, teks_hari
 
 st.set_page_config(
     page_title="Generator Dokumen Pengadaan",
@@ -734,31 +734,9 @@ def input_nama_madrasah() -> str:
 # --------------------------------------------------------------------------- #
 # Waktu pengerjaan (angka -> "7 (tujuh) hari") & waktu penyelesaian (dropdown tanggal; semua hari dihitung)
 # --------------------------------------------------------------------------- #
-_SATUAN = ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"]
 _BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
           "November", "Desember"]
 _HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
-
-
-def terbilang_angka(n: int) -> str:
-    """0-999 -> kata ('7' -> 'tujuh', '14' -> 'empat belas', '21' -> 'dua puluh satu')."""
-    if n < 12:
-        return _SATUAN[n]
-    if n < 20:
-        return f"{_SATUAN[n - 10]} belas"
-    if n < 100:
-        puluh, sisa = divmod(n, 10)
-        return f"{_SATUAN[puluh]} puluh" + (f" {_SATUAN[sisa]}" if sisa else "")
-    if n < 1000:
-        ratus, sisa = divmod(n, 100)
-        awal = "seratus" if ratus == 1 else f"{_SATUAN[ratus]} ratus"
-        return awal + (f" {terbilang_angka(sisa)}" if sisa else "")
-    return str(n)
-
-
-def teks_hari(n: int) -> str:
-    """7 -> '7 (tujuh) hari'."""
-    return f"{n} ({terbilang_angka(n)}) hari"
 
 
 def tambah_hari(mulai: date, n: int) -> date:
