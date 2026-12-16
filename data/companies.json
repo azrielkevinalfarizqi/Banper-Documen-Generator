@@ -1,1 +1,20 @@
-{}
+{
+  "Global Gemilang": {
+    "nama_resmi": "PT Global Gemilang Nusa Pertiwi",
+    "direktur": "Fauzy Satriawan",
+    "jabatan": "Direktur",
+    "alamat": "Jl. Pantaran km 2,6 Banjarsari RT003/RW006, Kel. Galdagsari, Kec. Gladagsari, Boyolali, 57352",
+    "telp": "(0276) 320955",
+    "npwp": "-",
+    "kode_nomor": "GGNP",
+    "custom_docs": [],
+    "kop_template": "templates/kop/kop_global_gemilang.docx",
+    "sp_template": "templates/sp_global_gemilang.docx",
+    "shp_template": "templates/shp_global_gemilang.docx",
+    "bast_template": "templates/bast_global_gemilang.docx",
+    "bap_template": "templates/bap_global_gemilang.docx",
+    "inv_template": "templates/inv_global_gemilang.docx",
+    "kui_template": "templates/kui_global_gemilang.docx",
+    "kode_manual": true
+  }
+}
