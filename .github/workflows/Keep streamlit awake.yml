@@ -1,0 +1,28 @@
+# Simpan sebagai: .github/workflows/keep_streamlit_awake.yml
+name: Keep Streamlit awake
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # tiap 6 jam (batas tidur Streamlit = 12 jam tanpa kunjungan)
+  workflow_dispatch:         # tombol "Run workflow" untuk uji manual
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pasang Playwright + Chromium
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: Buka / bangunkan aplikasi
+        run: python keep_alive.py
+        env:
+          STREAMLIT_APP_URL: ${{ vars.STREAMLIT_APP_URL }}
