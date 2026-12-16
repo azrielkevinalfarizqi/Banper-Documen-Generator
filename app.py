@@ -162,7 +162,7 @@ COMPANIES = cc.load_companies()
 
 
 # --------------------------------------------------------------------------- #
-# Kode perusahaan pada nomor dokumen (mis. 001/SP/SP001/SJM/XII/2026)
+# Kode perusahaan pada nomor dokumen (mis. 001/SP/SJM/XII/2026)
 # Kode diset langsung per perusahaan, tidak dibuat otomatis dari nama.
 # Isi di sini untuk perusahaan yang sudah ada: "Nama pendek di dropdown": "KODE".
 # Perusahaan yang ditambah lewat aplikasi mengisi kodenya sendiri pada formulir.
@@ -583,7 +583,7 @@ def form_tambah_perusahaan(key: str = "baru", select_key: str | None = None) -> 
     telp = c5.text_input("No. telepon", key=f"t_{key}")
     npwp = c6.text_input("NPWP", key=f"w_{key}")
     kode = c7.text_input(f"Kode pada nomor dokumen{WAJIB}", key=f"k_{key}", placeholder="mis. SJM",
-                         help="Singkatan perusahaan yang muncul pada nomor, mis. 001/SP/SP001/**SJM**/XII/2026")
+                         help="Singkatan perusahaan yang muncul pada nomor, mis. 001/SP/**SJM**/XII/2026")
     mode, kop, docs = form_template_upload("baru", key)
 
     if st.button("Simpan perusahaan & pasang template", type="primary", key=f"simpan_{key}"):

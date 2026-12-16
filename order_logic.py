@@ -46,8 +46,8 @@ def seq_dari_id(id_: str) -> int:
 
 
 def nomor_dokumen(jenis: str, seq: int, tgl: date, kode: str) -> str:
-    """jenis = SP/SHP/BAST/BAP/INV/KUI -> '001/INV/SP001/SKS/XII/2026'."""
-    return f"{seq:03d}/{jenis}/{id_pesanan(seq)}/{kode}/{bulan_romawi(tgl.month)}/{tgl.year}"
+    """jenis = SP/SHP/BAST/BAP/INV/KUI -> '001/INV/SKS/XII/2026' (tanpa segmen ID pesanan SP001)."""
+    return f"{seq:03d}/{jenis}/{kode}/{bulan_romawi(tgl.month)}/{tgl.year}"
 
 
 # --------------------------------------------------------------------------- #

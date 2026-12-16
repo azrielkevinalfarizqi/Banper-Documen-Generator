@@ -18,7 +18,7 @@ DATA_DIR = BASE_DIR / "data"
 COMPANIES_JSON = DATA_DIR / "companies.json"
 EKSTRA_LAMA = DATA_DIR / "perusahaan_ekstra.json"  # format lama, hanya dibaca
 
-# Kode tetap pada nomor dokumen, mis. 001/SP/SP001/SKS/XII/2026
+# Kode tetap pada nomor dokumen, mis. 001/SP/SKS/XII/2026
 KODE_NOMOR_DEFAULT = "SKS"
 
 # Detail paket (sama untuk semua perusahaan)
