@@ -914,7 +914,7 @@ def halaman_form() -> None:
                                             value=float(ol.TARIF_PPH22_DEFAULT), format="%.2f", key="f_pph")
             with st.expander("5. Tanggal Dokumen", expanded=True):
                 d1, d2 = st.columns(2)
-                tanggal_sp = d1.date_input(f"Tanggal SP{WAJIB}", value=date.today(), format="DD/MM/YYYY", key="f_tgl_sp")
+                tanggal_sp = d1.date_input("Tanggal SP", value=None, format="DD/MM/YYYY", key="f_tgl_sp")
                 tanggal_nego = d2.date_input("Tanggal negosiasi", value=None, format="DD/MM/YYYY", key="f_tgl_nego")
                 d3, d4 = st.columns(2)
                 tgl_terima = d3.date_input("Tanggal barang diterima", value=None, format="DD/MM/YYYY", key="f_tgl_terima")
@@ -924,17 +924,19 @@ def halaman_form() -> None:
                 tgl_bayar = d6.date_input("Tanggal pembayaran", value=None, format="DD/MM/YYYY", key="f_tgl_bayar")
             with st.expander("6. Pelaksanaan dan Pengiriman", expanded=True):
                 w1, w2 = st.columns(2)
-                hari = int(w1.number_input(f"Waktu pengerjaan pesanan (hari){WAJIB}", min_value=1, max_value=365,
-                                           value=7, step=1, key="f_wp_hari"))
-                wp = teks_hari(hari)
+                hari = w1.number_input("Waktu pengerjaan pesanan (hari)", min_value=1, max_value=365,
+                                       value=None, step=1, key="f_wp_hari")
+                hari = int(hari) if hari else 0
+                wp = teks_hari(hari) if hari else ""
                 tsp = tanggal_sp or date.today()
                 opsi_selesai = daftar_hari(tsp, hari)
                 # key memuat tanggal SP & jumlah hari -> pilihan otomatis kembali ke SP + n hari saat keduanya berubah
-                tgl_selesai = w2.selectbox(f"Waktu penyelesaian pesanan{WAJIB}", opsi_selesai,
-                                           index=opsi_selesai.index(tambah_hari(tsp, hari)),
+                tgl_selesai = w2.selectbox("Waktu penyelesaian pesanan", opsi_selesai,
+                                           index=opsi_selesai.index(tambah_hari(tsp, hari)) if hari else None,
+                                           placeholder="Pilih tanggal (opsional)",
                                            format_func=fmt_tgl_hari, key=f"f_wps_{tsp:%Y%m%d}_{hari}")
-                wps = fmt_tgl_panjang(tgl_selesai)
-                st.caption(f"Tertulis di dokumen: **{wp}**, selesai **{wps}**. ")
+                wps = fmt_tgl_panjang(tgl_selesai) if tgl_selesai else ""
+                st.caption(f"Tertulis di dokumen: **{wp or '(dikosongkan)'}**, selesai **{wps or '(dikosongkan)'}**.")
                 metode = st.selectbox("Metode pengiriman", ol.METODE_KIRIM, key="f_metode")
                 catatan = st.text_area("Catatan pesanan", key="f_catatan", height=70,
                                        placeholder="mis. Barang dikirim sebelum jam 12.00")
@@ -959,10 +961,8 @@ def halaman_form() -> None:
 
         # kolom wajib yang masih kosong diberi penanda agar preview tetap tampil sambil mengetik
         inp_prev = dict(inp)
-        for k, pengganti in (("nama_mi", "(nama madrasah)"), ("waktu_pengerjaan", "(waktu pengerjaan)"),
-                             ("waktu_penyelesaian", "(waktu penyelesaian)")):
-            if not str(inp_prev.get(k, "")).strip():
-                inp_prev[k] = pengganti
+        if not str(inp_prev.get("nama_mi", "")).strip():
+            inp_prev["nama_mi"] = "(nama madrasah)"
         try:
             rec = buat_record(inp_prev, perusahaan, seq)
         except Exception as exc:

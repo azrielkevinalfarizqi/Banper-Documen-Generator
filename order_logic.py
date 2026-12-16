@@ -26,8 +26,8 @@ COLUMNS = [
     "ongkir", "kena_ppn", "tarif_pph22",
 ]
 
-INPUT_WAJIB = {"nama_mi": "Nama Madrasah Ibtidaiyah", "waktu_pengerjaan": "Waktu pengerjaan",
-               "waktu_penyelesaian": "Waktu penyelesaian"}
+INPUT_WAJIB = {"nama_mi": "Nama Madrasah Ibtidaiyah"}
+TITIK = "................"  # dicetak bila tanggal SP / waktu dikosongkan
 
 TARIF_PPH22_DEFAULT = 1.5
 METODE_KIRIM = ["Kurir Toko", "Ekspedisi"]
@@ -129,11 +129,7 @@ def validasi_input(inp: dict) -> list[str]:
             err.append("Jumlah paket minimal 1.")
     except (TypeError, ValueError):
         err.append("Jumlah paket harus berupa angka.")
-    try:
-        parse_tanggal(inp.get("tanggal_sp"))
-    except ValueError:
-        err.append("Tanggal SP tidak valid.")
-    for k, label in (("tanggal_shp", "Tanggal SHP"), ("tanggal_invoice", "Tanggal invoice"),
+    for k, label in (("tanggal_sp", "Tanggal SP"), ("tanggal_shp", "Tanggal SHP"), ("tanggal_invoice", "Tanggal invoice"),
                      ("tanggal_bayar", "Tanggal pembayaran"), ("tanggal_terima", "Tanggal barang diterima")):
         if str(inp.get(k) or "").strip():
             try:
@@ -153,7 +149,9 @@ def _tgl_str(nilai, default: date | None = None) -> str:
 def buat_record(inp: dict, perusahaan: str, seq: int, now: datetime | None = None) -> dict:
     """Bangun satu baris data lengkap (siap disimpan ke Sheets)."""
     company = cc.load_companies()[perusahaan]
-    tgl_sp = parse_tanggal(inp["tanggal_sp"])
+    ada_tgl_sp = bool(str(inp.get("tanggal_sp") or "").strip())
+    # tgl_sp tetap dibutuhkan untuk nomor dokumen (bulan & tahun): bila kosong pakai hari ini
+    tgl_sp = parse_tanggal(inp["tanggal_sp"]) if ada_tgl_sp else (now or datetime.now()).date()
     tgl_terima = parse_tanggal(inp["tanggal_terima"]) if str(inp.get("tanggal_terima") or "").strip() else tgl_sp
     qty = int(inp["qty_paket"])
     harga = parse_ribuan(inp.get("harga_satuan") or cc.HARGA_SATUAN_DEFAULT)
@@ -178,7 +176,7 @@ def buat_record(inp: dict, perusahaan: str, seq: int, now: datetime | None = Non
         "no_inv": nomor_dokumen("INV", seq, tgl_sp, kode),
         "no_kui": nomor_dokumen("KUI", seq, tgl_sp, kode),
         "nama_mi": s("nama_mi"),
-        "tanggal_sp": tanggal_indonesia(tgl_sp),
+        "tanggal_sp": tanggal_indonesia(tgl_sp) if ada_tgl_sp else "",
         "tanggal_nego": nego or "-",
         "waktu_pengerjaan": s("waktu_pengerjaan"),
         "waktu_penyelesaian": s("waktu_penyelesaian"),
@@ -223,8 +221,9 @@ def build_context(record: dict) -> dict:
     company = cc.load_companies().get(record.get("perusahaan"), {})
     g = lambda k, d="": (str(record.get(k)).strip() if record.get(k) not in (None,) and str(record.get(k)).strip() else d)
 
-    tgl_sp = parse_tanggal(record["tanggal_sp"])
-    tgl_terima = parse_tanggal(g("tanggal_terima") or record["tanggal_sp"])
+    ada_tgl_sp = bool(g("tanggal_sp"))
+    tgl_sp = parse_tanggal(g("tanggal_sp") or g("timestamp")[:10] or date.today())
+    tgl_terima = parse_tanggal(g("tanggal_terima") or tgl_sp)
     tgl_shp = parse_tanggal(g("tanggal_shp") or tgl_terima)
     tgl_inv = parse_tanggal(g("tanggal_invoice") or tgl_terima)
     tgl_bayar = parse_tanggal(g("tanggal_bayar")) if g("tanggal_bayar") else None
@@ -310,6 +309,11 @@ def build_context(record: dict) -> dict:
         "badge_status": RichText("TERVERIFIKASI / LUNAS" if lunas else "MENUNGGU PEMBAYARAN",
                                  bold=True, color="16A34A" if lunas else "F54601"),
     })
+    if not ada_tgl_sp:
+        ctx.update(tanggal_sp=TITIK, tanggal_sp_hari=TITIK, tahun_sp=TITIK, tanggal_pesan_num=TITIK)
+    for k in ("waktu_pengerjaan", "waktu_penyelesaian"):
+        if not str(ctx.get(k, "")).strip():
+            ctx[k] = TITIK
     for k in ("alamat_mi", "telp_mi"):
         if not str(ctx.get(k, "")).strip():
             ctx[k] = "-"
