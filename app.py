@@ -11,7 +11,7 @@ import json
 import re
 import shutil
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html import escape as esc
 from pathlib import Path
 
@@ -272,7 +272,7 @@ def generate_files(record: dict, with_docx: bool = True, gabung: bool = True) ->
 
 
 @st.cache_data(show_spinner="Memperbarui preview…", max_entries=60)
-def preview_images(record_json: str, jenis: str) -> list[bytes]:
+def preview_images(record_json: str, jenis: str, sig: tuple = ()) -> list[bytes]:
     """Render SATU dokumen (SP/SHP/BAST/BAP/INV/KUI) menjadi gambar per halaman."""
     import pymupdf
 
@@ -369,7 +369,8 @@ def tampil_preview(rec: dict, key: str, tinggi: int = 640) -> None:
     pilih = segmen("Dokumen", list(DOK_PREVIEW), key=f"{key}_dok")
     jenis = DOK_PREVIEW[pilih]
     try:
-        imgs = preview_images(json.dumps({k: v for k, v in rec.items() if k != "timestamp"}, ensure_ascii=False), jenis)
+        imgs = preview_images(json.dumps({k: v for k, v in rec.items() if k != "timestamp"}, ensure_ascii=False), jenis,
+                              sig_template(rec["perusahaan"], jenis))
     except Exception as exc:
         st.warning(f"Preview tidak dapat dibuat: {exc}")
         return
@@ -481,6 +482,110 @@ def _validasi_docx(file, label: str) -> None:
         raise ValueError(f"File {label} bukan dokumen .docx yang valid.")
 
 
+def _kop_dari_dokumen(data: bytes) -> bytes:
+    """Ambil kop dari .docx APA PUN: isi halaman dibuang, header/footer & pengaturan halaman dipertahankan.
+
+    Tahan terhadap file yang masih berisi teks/tabel (mis. Surat Pesanan ber-kop). Raise ValueError bila
+    tidak ada kop (gambar/teks) di header atau footer.
+    """
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    doc = Document(io.BytesIO(data))
+    body = doc.element.body
+    for child in list(body):
+        if child.tag != qn("w:sectPr"):
+            body.remove(child)
+    buf = io.BytesIO()
+    doc.save(buf)
+    hasil = buf.getvalue()
+    cek = Document(io.BytesIO(hasil))
+    for sec in cek.sections:
+        for bag in (sec.header, sec.footer, sec.first_page_header, sec.first_page_footer,
+                    sec.even_page_header, sec.even_page_footer):
+            if bag.is_linked_to_previous:
+                continue
+            xml = bag._element.xml
+            if "<w:drawing" in xml or "<w:pict" in xml or any(p.text.strip() for p in bag.paragraphs):
+                return hasil
+    raise ValueError("Kop surat tidak ditemukan di file ini. Pasang kop (gambar/teks) di Header atau Footer Word "
+                     "(menu Insert > Header), bukan di badan halaman.")
+
+
+WIB = timezone(timedelta(hours=7))
+
+
+def waktu_wib(ts: float | None = None) -> str:
+    return (datetime.fromtimestamp(ts, WIB) if ts else datetime.now(WIB)).strftime("%d/%m/%Y %H:%M:%S WIB")
+
+
+def sig_template(nama: str, jenis: str | None = None) -> tuple:
+    """Tanda perubahan file template (waktu ubah + ukuran). Dipakai agar cache preview ikut berubah saat template diganti."""
+    c = COMPANIES.get(nama, {})
+    kunci = [f"{jenis.lower()}_template"] if jenis else ["kop_template"] + [f"{k.lower()}_template" for k in cc.DOKUMEN]
+    hasil = []
+    for k in kunci:
+        pth = cc.BASE_DIR / c.get(k, "")
+        s = pth.stat() if c.get(k) and pth.exists() else None
+        hasil.append((k, s.st_mtime_ns if s else 0, s.st_size if s else 0))
+    return tuple(hasil)
+
+
+def terakhir_diperbarui(nama: str) -> str:
+    c = COMPANIES.get(nama, {})
+    waktu = [(cc.BASE_DIR / c[k]).stat().st_mtime for k in ["kop_template"] + [f"{d.lower()}_template" for d in cc.DOKUMEN]
+             if c.get(k) and (cc.BASE_DIR / c[k]).exists()]
+    return waktu_wib(max(waktu)) if waktu else "-"
+
+
+@st.cache_data(show_spinner="Menyiapkan review template…", max_entries=12)
+def preview_template(nama: str, sig: tuple) -> dict[str, list[bytes]]:
+    """Render kop + 6 dokumen dari template yang TERPASANG (data contoh) -> {label: [gambar per halaman]}."""
+    import pymupdf
+
+    c = COMPANIES[nama]
+    ctx = cdt._sample_context(nama)
+    for tag, kunci in (("nama_bank_va", "bank"), ("nomor_va", "no_rekening")):
+        if str(c.get(kunci, "")).strip():
+            ctx[tag] = str(c[kunci]).strip()
+    kop_path = cc.BASE_DIR / c["kop_template"]
+    kode = list(cc.DOKUMEN)
+    docx_list = [de.render_docx(cc.template_path(nama, k), ctx) for k in kode]
+    pdfs = list(de.docx_to_pdfs(docx_list))
+    label = [cc.DOKUMEN[k] for k in kode]
+    if kop_path.exists():
+        pdfs = [de.docx_to_pdf(kop_path.read_bytes())] + pdfs
+        label = ["Kop surat"] + label
+    return {lb: [pg.get_pixmap(dpi=70).tobytes("png") for pg in pymupdf.open(stream=pdf, filetype="pdf")]
+            for lb, pdf in zip(label, pdfs)}
+
+
+def tampilkan_review_template(nama: str) -> None:
+    """Kotak konfirmasi + pratinjau setelah template dipasang, supaya jelas bahwa perubahan sudah masuk."""
+    rv = st.session_state.get("review_template")
+    if not rv or rv.get("nama") != nama:
+        return
+    with st.container(border=True):
+        st.success(f"Template **{nama}** berhasil diperbarui pada {rv['waktu']}.")
+        st.markdown(f"**Berkas diterima:** {rv['berkas']}  \n**Hasil:** {rv['pesan']}")
+        st.caption("Pratinjau di bawah dibuat dari template yang baru terpasang (data contoh). "
+                   "Dokumen yang dibuat mulai sekarang memakai template ini.")
+        st.caption("Catatan: bila aplikasi berjalan di Streamlit Cloud, file yang diunggah lewat aplikasi bisa hilang "
+                   "saat aplikasi di-restart. Agar permanen, unduh template di bawah lalu simpan ke folder templates/ "
+                   "di repo GitHub.")
+        try:
+            gambar = preview_template(nama, sig_template(nama))
+            for tab, halaman in zip(st.tabs(list(gambar)), gambar.values()):
+                with tab:
+                    for im in halaman:
+                        st.image(im, width=480)
+        except Exception as exc:
+            st.warning(f"Template terpasang, tetapi pratinjau gagal dibuat: {exc}")
+        if st.button("Tutup review", key=f"tutup_review_{nama}"):
+            st.session_state.pop("review_template", None)
+            st.rerun()
+
+
 def pasang_template(nama: str, mode: str, kop_file, doc_files: dict | None = None) -> str:
     """Simpan & validasi template perusahaan `nama` (harus sudah terdaftar di COMPANIES).
 
@@ -503,7 +608,7 @@ def pasang_template(nama: str, mode: str, kop_file, doc_files: dict | None = Non
         kop_tmp = tmp / "kop.docx"
         if kop_file is not None:
             _validasi_docx(kop_file, "kop surat")
-            kop_tmp.write_bytes(kop_file.getvalue())
+            kop_tmp.write_bytes(_kop_dari_dokumen(kop_file.getvalue()))  # boleh dokumen lengkap: isi dibuang, kop diambil
 
         if mode == "kop":
             if kop_file is None:
@@ -1122,6 +1227,7 @@ def halaman_perusahaan() -> None:
         "NPWP": c.get("npwp", "-"), "Kode nomor": kode_perusahaan(n),
         "Rekening": (f"{c.get('bank', '')} {c.get('no_rekening', '')}".strip() or "-"),
         "Template": f"{sum((cc.BASE_DIR / c[f'{k.lower()}_template']).exists() for k in cc.DOKUMEN)}/{len(cc.DOKUMEN)} dokumen",
+        "Template diperbarui": terakhir_diperbarui(n),
         "Diunggah manual": ", ".join(c.get("custom_docs", [])) or "-",
     } for n, c in COMPANIES.items()])
     st.dataframe(status, hide_index=True, width="stretch")
@@ -1158,6 +1264,7 @@ def halaman_perusahaan() -> None:
         st.caption("Nama direktur & data perusahaan dibaca saat dokumen dibuat, jadi tidak perlu mengubah template.")
 
     with st.expander("Template", expanded=True):
+        tampilkan_review_template(nama)
         unduhan = [("Kop surat", "kop_template")] + [(lbl, f"{k.lower()}_template") for k, lbl in cc.DOKUMEN.items()]
         for baris in range(0, len(unduhan), 3):
             cols = st.columns(3)
@@ -1173,6 +1280,10 @@ def halaman_perusahaan() -> None:
             try:
                 with st.spinner("Memasang template…"):
                     pesan = pasang_template(nama, mode, kop, docs)
+                berkas = ([f"kop: {kop.name}"] if kop is not None else []) + \
+                         [f"{k}: {f.name}" for k, f in docs.items() if f is not None]
+                st.session_state["review_template"] = dict(nama=nama, waktu=waktu_wib(), pesan=pesan,
+                                                           berkas=", ".join(berkas) or "-")
                 st.session_state["flash"] = f"{nama}: {pesan}"
                 st.rerun()
             except ValueError as exc:
