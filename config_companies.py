@@ -60,8 +60,8 @@ PERLU_DILENGKAPI = "-"  # penanda data yang belum diisi (bisa diedit di menu Kel
 REKENING: dict[str, dict[str, str]] = {
     "Ladang Artha Raya": {"bank": "BSI a.n. PT Ladang Artha Raya", "no_rekening": "7399314784"},
     "GKS":               {"bank": "BSI a.n. CV Garuda Karya Surabaya", "no_rekening": "7399314873"},
-    "Danadyaksa":        {"bank": "BSI a.n. CV Danadyaksa Wiratama", "no_rekening": "7399277487"},
-    "Abyakta":           {"bank": "BSI a.n. CV Abyakta Bumi Perkasa", "no_rekening": "7399277536"},
+    "Danadyaksa":        {"bank": "BSI Jemursari a.n. CV Danadyaksa Wiratama", "no_rekening": "7399618635"},
+    "Abyakta":           {"bank": "BSI Jemursari a.n. CV Abyakta Bumi Perkasa", "no_rekening": "7399790788"},
 }
 
 DEFAULT_COMPANIES: dict[str, dict] = {
