@@ -314,16 +314,16 @@ def _fmt_tgl(d) -> str:
 
 def input_dari_form(v: dict) -> dict:
     return {
-        "nama_mi": v["nama_mi"], "tanggal_sp": v["tanggal_sp"], "tanggal_nego": _fmt_tgl(v["tanggal_nego"]),
+        "nama_mi": v["nama_mi"], "tanggal_sp": v["tanggal_sp"] or "", "tanggal_nego": v["tanggal_nego"] or "",
         "waktu_pengerjaan": v["waktu_pengerjaan"], "waktu_penyelesaian": v["waktu_penyelesaian"],
         "qty_paket": v["qty_paket"], "harga_satuan": v["harga_satuan"],
         "nama_kepala_mi": v["nama_kepala_mi"], "nip_kepala_mi": v["nip_kepala_mi"],
         "alamat_mi": v["alamat_mi"], "telp_mi": v["telp_mi"], "kota_mi": v["kota_mi"],
-        "tanggal_terima": _fmt_tgl(v["tanggal_terima"]),
+        "tanggal_terima": v["tanggal_terima"] or "",
         # dokumen lanjutan
         "npsn_mi": v.get("npsn_mi", ""), "npwp_mi": v.get("npwp_mi", ""),
-        "tanggal_shp": _fmt_tgl(v.get("tanggal_shp")), "tanggal_invoice": _fmt_tgl(v.get("tanggal_invoice")),
-        "tanggal_bayar": _fmt_tgl(v.get("tanggal_bayar")),
+        "tanggal_bayar": v.get("tanggal_bayar") or "",
+        "tanggal_kirim": v.get("tanggal_kirim") or "", "tanggal_shp": v.get("tanggal_shp") or "",
         "nama_bank_va": v.get("nama_bank_va", ""), "nomor_va": v.get("nomor_va", ""),
         "batas_waktu_bayar": v.get("batas_waktu_bayar", ""), "metode_pengiriman": v.get("metode_pengiriman", ""),
         "catatan_pesanan": v.get("catatan_pesanan", ""), "ongkir": v.get("ongkir", 0),
@@ -454,17 +454,16 @@ def panel_hasil() -> None:
 # Tambah / kelola perusahaan
 # --------------------------------------------------------------------------- #
 TAG_BANTUAN = """**Umum:** `{{ nama_mi }}` `{{ id_pesanan }}` `{{ no_sp }}` `{{ no_shp }}` `{{ no_bast }}` `{{ no_bap }}` `{{ no_inv }}` `{{ no_kui }}`
-`{{ tanggal_sp }}` `{{ tanggal_nego }}` `{{ waktu_pengerjaan }}` `{{ waktu_penyelesaian }}` `{{ qty_paket }}`
+`{{ tanggal_sp }}` `{{ tanggal_nego }}` `{{ waktu_pengerjaan }}` `{{ qty_paket }}`
 `{{ harga_satuan }}` `{{ total_harga }}` `{{ terbilang }}` `{{ nama_kepala_mi }}` `{{ nip_kepala_mi }}`
 `{{ alamat_mi }}` `{{ telp_mi }}` `{{ kota_mi }}` `{{ npsn_mi }}`
 
 **Perusahaan:** `{{ nama_perusahaan }}` `{{ alamat_perusahaan }}` `{{ telp_perusahaan }}` `{{ npwp_perusahaan }}`
 `{{ nama_direktur }}` `{{ jabatan_direktur }}` (+ varian `_upper`)
 
-**BAST & BAP:** `{{ hari_terima }}` `{{ tgl_terima_dd }}` `{{ bulan_terima }}` `{{ tahun_terima }}` `{{ tanggal_pesan_num }}`
-`{{ tanggal_terima_num }}` `{{ tempat_tanggal_bast }}`  •  **SHP:** `{{ hari_shp }}` `{{ tgl_shp_dd }}` `{{ bulan_shp }}`
-`{{ tahun_shp }}` `{{ tanggal_sp_hari }}` `{{ tahun_sp }}` `{{ tempat_tanggal_shp }}`
-
+**BAST:** `{{ hari_bast }}` `{{ tgl_bast_dd }}` `{{ bulan_bast }}` `{{ tahun_bast }}` `{{ tempat_tanggal_bast }}` `{{ tanggal_pesan_num }}` `{{ tanggal_terima_num }}`
+**BAP:** `{{ hari_bap }}` `{{ tgl_bap_dd }}` `{{ bulan_bap }}` `{{ tahun_bap }}` `{{ tempat_tanggal_bap }}` `{{ tanggal_kirim_num }}`
+**SHP:** `{{ hari_shp }}` `{{ tgl_shp_dd }}` `{{ bulan_shp }}` `{{ tahun_shp }}` `{{ tanggal_sp_hari }}` `{{ tahun_sp }}` `{{ tempat_tanggal_shp }}`
 **Invoice:** `{{ tanggal_inv_num }}` `{{ nama_bank_va }}` `{{ nomor_va }}` `{{ metode_pengiriman }}`
 `{{ catatan_pesanan }}` `{{ harga_sblm_ppn_satuan }}` `{{ ppn_satuan }}` `{{ total_sblm_ppn }}` `{{ dpp_lain }}` `{{ ppn_total }}`
 `{{ ong_dpp }}` `{{ ong_ppn }}` `{{ dpp_pph }}` `{{ pph22 }}` `{{ ong_dpp_pph }}` `{{ ong_pph22 }}` `{{ grand_total }}` `{{ harga_satuan_inv }}` `{{ total_harga_inv }}`
@@ -815,6 +814,18 @@ def isi_alamat_madrasah() -> None:
         st.session_state["f_kota_mi"] = rec.get("kota", "")
 
 
+def isi_dari_npsn() -> None:
+    """Callback NPSN: isi nama, alamat, dan Kota/Kab. dari data madrasah."""
+    npsn = str(st.session_state.get("f_npsn_mi", "")).strip()
+    for label, rec in MADRASAH.items():
+        if npsn and rec.get("npsn") == npsn:
+            st.session_state["f_madrasah"] = label
+            st.session_state["f_nama_mi"] = rec["nama"]
+            st.session_state["f_alamat_mi"] = rec["alamat"]
+            st.session_state["f_kota_mi"] = rec.get("kota", "")
+            return
+
+
 def input_nama_madrasah() -> str:
     label = f"Nama Madrasah Ibtidaiyah{WAJIB}"
     manual_ph = "mis. MI Negeri 1 Sidoarjo"
@@ -893,7 +904,8 @@ def halaman_form() -> None:
             # Urutan blok mengikuti alur pengisian: siapa pembelinya -> apa yang dibeli -> kapan -> bagaimana dikirim -> pembayaran
             with st.expander("2. Data Madrasah (Pembeli)", expanded=True):
                 nama_mi = input_nama_madrasah()
-                npsn_mi = st.text_input("NPSN", key="f_npsn_mi", help="Dipakai pada Invoice")
+                npsn_mi = st.text_input("NPSN", key="f_npsn_mi", on_change=isi_dari_npsn,
+                                        help="Isi NPSN untuk mengisi nama, alamat, dan tempat otomatis")
                 npwp_mi = ""  # NPWP madrasah tidak dipakai
                 alamat_mi = st.text_input("Alamat madrasah", key="f_alamat_mi")
                 a1, a2 = st.columns(2)
@@ -914,29 +926,19 @@ def halaman_form() -> None:
                                             value=float(ol.TARIF_PPH22_DEFAULT), format="%.2f", key="f_pph")
             with st.expander("5. Tanggal Dokumen", expanded=True):
                 d1, d2 = st.columns(2)
-                tanggal_sp = d1.date_input("Tanggal SP", value=None, format="DD/MM/YYYY", key="f_tgl_sp")
-                tanggal_nego = d2.date_input("Tanggal negosiasi", value=None, format="DD/MM/YYYY", key="f_tgl_nego")
+                tanggal_sp = d1.number_input("Tanggal SP", min_value=1, max_value=31, value=None, step=1, key="f_hr_sp")
+                tanggal_nego = d2.number_input("Tanggal negosiasi", min_value=1, max_value=31, value=None, step=1, key="f_hr_nego")
+                st.caption("Cukup isi angka tanggal (1-31). Bulan dan tahun otomatis Desember 2026. Bila dikosongkan, dicetak titik-titik.")
                 d3, d4 = st.columns(2)
-                tgl_terima = d3.date_input("Tanggal barang diterima", value=None, format="DD/MM/YYYY", key="f_tgl_terima")
-                tgl_shp = d4.date_input("Tanggal SHP", value=None, format="DD/MM/YYYY", key="f_tgl_shp")
+                tgl_terima = d3.number_input("Tanggal barang diterima (BAST)", min_value=1, max_value=31, value=None, step=1, key="f_hr_terima")
+                tgl_kirim = d4.number_input("Tanggal barang dikirim (BAP)", min_value=1, max_value=31, value=None, step=1, key="f_hr_kirim")
                 d5, d6 = st.columns(2)
-                tgl_inv = d5.date_input("Tanggal invoice", value=None, format="DD/MM/YYYY", key="f_tgl_inv")
-                tgl_bayar = d6.date_input("Tanggal pembayaran", value=None, format="DD/MM/YYYY", key="f_tgl_bayar")
+                tgl_shp = d5.number_input("Tanggal pemeriksaan (SHP)", min_value=1, max_value=31, value=None, step=1, key="f_hr_shp")
+                tgl_bayar = d6.number_input("Tanggal pembayaran", min_value=1, max_value=31, value=None, step=1, key="f_hr_bayar")
             with st.expander("6. Pelaksanaan dan Pengiriman", expanded=True):
-                w1, w2 = st.columns(2)
-                hari = w1.number_input("Waktu pengerjaan pesanan (hari)", min_value=1, max_value=365,
+                hari = st.number_input(f"Waktu pengerjaan pesanan (hari){WAJIB}", min_value=1, max_value=365,
                                        value=None, step=1, key="f_wp_hari")
-                hari = int(hari) if hari else 0
-                wp = teks_hari(hari) if hari else ""
-                tsp = tanggal_sp or date.today()
-                opsi_selesai = daftar_hari(tsp, hari)
-                # key memuat tanggal SP & jumlah hari -> pilihan otomatis kembali ke SP + n hari saat keduanya berubah
-                tgl_selesai = w2.selectbox("Waktu penyelesaian pesanan", opsi_selesai,
-                                           index=opsi_selesai.index(tambah_hari(tsp, hari)) if hari else None,
-                                           placeholder="Pilih tanggal (opsional)",
-                                           format_func=fmt_tgl_hari, key=f"f_wps_{tsp:%Y%m%d}_{hari}")
-                wps = fmt_tgl_panjang(tgl_selesai) if tgl_selesai else ""
-                st.caption(f"Tertulis di dokumen: **{wp or '(dikosongkan)'}**, selesai **{wps or '(dikosongkan)'}**.")
+                wp = teks_hari(int(hari)) if hari else ""
                 metode = st.selectbox("Metode pengiriman", ol.METODE_KIRIM, key="f_metode")
                 catatan = st.text_area("Catatan pesanan", key="f_catatan", height=70,
                                        placeholder="mis. Barang dikirim sebelum jam 12.00")
@@ -951,12 +953,17 @@ def halaman_form() -> None:
 
         inp = input_dari_form(dict(
             nama_mi=nama_mi, tanggal_sp=tanggal_sp, tanggal_nego=tanggal_nego, waktu_pengerjaan=wp,
-            waktu_penyelesaian=wps, qty_paket=qty, harga_satuan=harga, nama_kepala_mi=kepala, nip_kepala_mi=nip,
+            waktu_penyelesaian="", qty_paket=qty, harga_satuan=harga, nama_kepala_mi=kepala, nip_kepala_mi=nip,
             alamat_mi=alamat_mi, telp_mi=telp_mi, kota_mi=kota_mi, tanggal_terima=tgl_terima,
-            npsn_mi=npsn_mi, npwp_mi=npwp_mi, tanggal_shp=tgl_shp, tanggal_invoice=tgl_inv, tanggal_bayar=tgl_bayar,
+            npsn_mi=npsn_mi, npwp_mi=npwp_mi, tanggal_bayar=tgl_bayar,
+            tanggal_kirim=tgl_kirim, tanggal_shp=tgl_shp,
             batas_waktu_bayar=batas, metode_pengiriman=metode,
             catatan_pesanan=catatan, ongkir=ongkir, kena_ppn=kena_ppn, tarif_pph22=tarif_pph))
         errors = ol.validasi_input(inp)
+        beda = batch_excel.cocokkan_madrasah(npsn_mi.strip(), nama_mi, MADRASAH)[1]
+        if beda and nama_mi:
+            errors.append(beda)
+            st.warning(beda)
         seq = seq_preview()
 
         # kolom wajib yang masih kosong diberi penanda agar preview tetap tampil sambil mengetik
@@ -1008,7 +1015,7 @@ def halaman_batch() -> None:
     ok, errors, lewati = [], [], True
     with kiri:
         with st.expander("Template dan Perusahaan", expanded=True):
-            st.download_button("Unduh template Excel", batch_excel.make_template_bytes(list(COMPANIES)),
+            st.download_button("Unduh template Excel", batch_excel.make_template_bytes(list(COMPANIES), MADRASAH),
                                file_name="template_batch_pesanan.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                width="stretch")
@@ -1020,7 +1027,7 @@ def halaman_batch() -> None:
             st.session_state.pop("pending", None)
         else:
             try:
-                ok, errors = batch_excel.parse_upload(up, default)
+                ok, errors = batch_excel.parse_upload(up, default, MADRASAH)
             except Exception as exc:
                 st.error(f"File tidak dapat dibaca: {exc}")
                 ok, errors = [], []

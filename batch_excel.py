@@ -11,31 +11,28 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 import config_companies as cc
-from utils import parse_tanggal, teks_hari
+import order_logic as ol
+from utils import teks_hari
 
 # (nama kolom, wajib?, keterangan, contoh)
 KOLOM = [
     ("perusahaan", True, "Wajib. Pilih dari dropdown.", "GKS"),
     ("nama_mi", True, "Nama Madrasah Ibtidaiyah pemesan.", "MI Negeri 1 Sidoarjo"),
-    ("tanggal_sp", True, "Tanggal SP, format tanggal/bulan/tahun, mis. 11/12/2026 atau 11 Desember 2026.", "11/12/2026"),
-    ("tanggal_nego", False, "Opsional, format tanggal/bulan/tahun. Kosong = '-'.", "05/12/2026"),
+    ("npsn_mi", False, "Opsional. Bila diisi dan cocok dengan nama_mi, alamat dan kota yang kosong terisi otomatis. Kosong = tidak terisi otomatis.", "20215764"),
+    ("tanggal_sp", False, "Opsional. Isi angka tanggalnya saja (1-31); otomatis Desember 2026. Kosong = titik-titik.", 11),
+    ("tanggal_nego", False, "Opsional. Isi angka tanggalnya saja (1-31); otomatis Desember 2026. Kosong = '-'.", 5),
     ("waktu_pengerjaan", True, "Wajib. Isi jumlah hari saja (angka), mis. 7. Sistem otomatis menulis '7 (tujuh) hari'. "
                                "Semua hari dihitung, termasuk Sabtu, Minggu, dan tanggal merah.", 7),
-    ("waktu_penyelesaian", True, "Teks bebas. Tanggal SP + jumlah hari pengerjaan "
-                                "(11/12/2026 + 7 hari = 18 Desember 2026).", "18 Desember 2026"),
     ("qty_paket", True, "Jumlah paket (angka).", 2),
     ("nama_kepala_mi", False, "Opsional. Nama penandatangan pihak pembeli.", "Drs. H. Ahmad Fauzi, M.Pd."),
     ("nip_kepala_mi", False, "Opsional.", "196609161988031003"),
     ("alamat_mi", False, "Opsional. Dipakai di BAST, BAP, dan Invoice.", "Jl. Raya Waru No. 10, Sidoarjo"),
     ("telp_mi", False, "Opsional. Dipakai di BAST, BAP, dan Invoice.", "081234567890"),
-    ("kota_mi", False, "Opsional. Muncul di baris 'Kota, tanggal' pada BAST dan BAP.", "Kab. Sidoarjo"),
-    ("tanggal_terima", False, "Opsional, format tanggal/bulan/tahun. Tanggal barang diterima, juga dipakai sebagai tanggal BAP. "
-                              "Kosong = sama dengan tanggal SP.", "11/12/2026"),
-    ("npsn_mi", False, "Opsional. Dipakai di Invoice.", "20215764"),
-    ("npwp_mi", False, "Opsional. NPWP madrasah, mis. 00.000.000.0-000.000.", "00.000.000.0-000.000"),
-    ("tanggal_shp", False, "Opsional, format tanggal/bulan/tahun. Kosong = tanggal barang diterima / tanggal SP.", "11/12/2026"),
-    ("tanggal_invoice", False, "Opsional, format tanggal/bulan/tahun. Kosong = tanggal barang diterima / tanggal SP.", "11/12/2026"),
-    ("tanggal_bayar", False, "Opsional, format tanggal/bulan/tahun. Kosong = Kuitansi berstatus 'Menunggu Pembayaran'.", "20/12/2026"),
+    ("kota_mi", False, "Opsional. Muncul di baris tempat di atas tanda tangan (BAST, BAP, SHP). Awalan Kab./Kota dibuang otomatis.", "Kab. Sidoarjo"),
+    ("tanggal_terima", False, "Opsional. Isi angka tanggalnya saja (1-31); otomatis Desember 2026. Tanggal barang diterima (BAST). Kosong = titik-titik.", 16),
+    ("tanggal_kirim", False, "Opsional. Isi angka tanggalnya saja (1-31); otomatis Desember 2026. Tanggal barang dikirim (BAP). Kosong = titik-titik.", 14),
+    ("tanggal_shp", False, "Opsional. Isi angka tanggalnya saja (1-31); otomatis Desember 2026. Tanggal pemeriksaan (SHP). Kosong = titik-titik.", 16),
+    ("tanggal_bayar", False, "Opsional. Isi angka tanggalnya saja (1-31); otomatis Desember 2026. Kosong = Kuitansi berstatus 'Menunggu Pembayaran'.", 20),
     ("metode_pengiriman", False, "Opsional: Kurir Toko / Ekspedisi. Kosong = Kurir Toko. Muncul di Invoice dan BAP.", "Kurir Toko"),
     ("catatan_pesanan", False, "Opsional. Muncul di Invoice.", "Dikirim sebelum jam 12.00 ke ruang guru"),
     ("ongkir", False, "Opsional. Ongkos kirim (Rp), kosong = 0.", 50000),
@@ -46,8 +43,10 @@ KOLOM = [
 #   tarif_pph22 (PPh tidak dicetak lagi), batas_waktu_bayar (tidak dicetak),
 #   nama_bank_va / nomor_va (rekening diambil dari data perusahaan).
 KOLOM_LAMA = ["tarif_pph22", "batas_waktu_bayar", "nama_bank_va", "nomor_va"]
-KOLOM_TANGGAL = ["tanggal_sp", "tanggal_nego", "tanggal_terima", "tanggal_shp", "tanggal_invoice", "tanggal_bayar"]
-KOLOM_TEKS = ["nama_kepala_mi", "nip_kepala_mi", "alamat_mi", "telp_mi", "kota_mi", "npsn_mi", "npwp_mi"]
+KOLOM_HARI = ["tanggal_nego", "tanggal_terima", "tanggal_kirim", "tanggal_shp", "tanggal_bayar"]  # cukup angka 1-31
+KOLOM_HARI = ["tanggal_sp"] + KOLOM_HARI
+KOLOM_TANGGAL = KOLOM_HARI
+KOLOM_TEKS = ["nama_kepala_mi", "nip_kepala_mi", "alamat_mi", "telp_mi", "kota_mi", "npsn_mi"]
 
 NAMA_KOLOM = [k[0] for k in KOLOM]
 
@@ -69,11 +68,11 @@ def _header_dengan_contoh(nama: str, contoh):
         return f"{nama}\n{teks_contoh}"
 
 
-def make_template_bytes(nama_perusahaan: list[str]) -> bytes:
+def make_template_bytes(nama_perusahaan: list[str], madrasah: dict | None = None) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Pesanan"
-    head_fill = PatternFill("solid", fgColor="1F3A5F")
+    head_fill = PatternFill("solid", fgColor="2563EB")
     req_fill = PatternFill("solid", fgColor="B45309")
     for i, (nama, wajib, _, contoh) in enumerate(KOLOM, 1):
         # satu sel header: baris 1 = nama kolom (tebal), baris 2 = contoh pengisian (kecil, miring)
@@ -84,11 +83,10 @@ def make_template_bytes(nama_perusahaan: list[str]) -> bytes:
         ws.column_dimensions[get_column_letter(i)].width = max(18, len(nama) + 4, min(len(str(contoh)) + 12, 40))
     ws.row_dimensions[1].height = 48
     ws.freeze_panes = "A2"
-    for nama, lebar in (("nama_mi", 34), ("waktu_penyelesaian", 24), ("alamat_mi", 34),
-                          ("npwp_mi", 24)):
+    for nama, lebar in (("nama_mi", 34), ("alamat_mi", 34)):
         ws.column_dimensions[_huruf(nama)].width = lebar
     # kolom teks agar NIP / telepon tidak jadi angka ilmiah, dan tanggal tidak diubah Excel mengikuti locale (bulan/tanggal)
-    for nama in KOLOM_TEKS + KOLOM_TANGGAL:
+    for nama in KOLOM_TEKS:
         col = _huruf(nama)
         for r in range(2, 502):
             ws[f"{col}{r}"].number_format = "@"
@@ -104,11 +102,7 @@ def make_template_bytes(nama_perusahaan: list[str]) -> bytes:
     ref.sheet_state = "hidden"
 
     # dropdown pilihan tetap (metode pengiriman, kena PPN)
-    try:
-        import order_logic as ol
-        metode = [str(m) for m in ol.METODE_KIRIM]
-    except Exception:
-        metode = ["Kurir Toko", "Ekspedisi"]
+    metode = [str(m) for m in ol.METODE_KIRIM]
     for nama, pilihan in (("metode_pengiriman", metode), ("kena_ppn", ["Ya", "Tidak"])):
         rumus = '"' + ",".join(pilihan) + '"'
         if len(rumus) <= 255 and not any("," in p for p in pilihan):
@@ -123,6 +117,12 @@ def make_template_bytes(nama_perusahaan: list[str]) -> bytes:
     ws.add_data_validation(dv_hari)
     dv_hari.add(f"{_huruf('waktu_pengerjaan')}2:{_huruf('waktu_pengerjaan')}501")
 
+    dv_tgl = DataValidation(type="whole", operator="between", formula1="1", formula2="31", allow_blank=True,
+                            showErrorMessage=True, errorTitle="Tanggal", error="Isi angka tanggal saja (1-31).")
+    ws.add_data_validation(dv_tgl)
+    for nama in KOLOM_HARI:
+        dv_tgl.add(f"{_huruf(nama)}2:{_huruf(nama)}501")
+
     info = wb.create_sheet("Petunjuk")
     info["A1"] = "Cara pengisian"
     info["A1"].font = Font(bold=True, size=14)
@@ -133,18 +133,47 @@ def make_template_bytes(nama_perusahaan: list[str]) -> bytes:
         info.append([nama, "Ya" if wajib else "Tidak", ket])
     info.append([])
     info.append(["Setiap header kolom berisi nama kolom dan contoh pengisiannya. Isi data pesanan mulai baris 2 (tepat di bawah header)."])
-    info.append(["Semua tanggal memakai urutan TANGGAL/BULAN/TAHUN, mis. 11/12/2026 = 11 Desember 2026. "
-                 "Boleh juga ditulis 11 Desember 2026. Kolom tanggal sudah berformat teks agar Excel tidak mengubah urutannya."])
-    info.append(["Header oranye = kolom wajib. Nomor SP/BAST/BAP dan ID pesanan dibuat otomatis oleh aplikasi."])
+    info.append(["Semua kolom tanggal cukup diisi angka tanggalnya (1-31); bulan dan tahun otomatis Desember 2026."])
+    info.append(["Header oranye = kolom wajib, biru = opsional. Nomor SP/BAST/BAP dan ID pesanan dibuat otomatis oleh aplikasi."])
     info.column_dimensions["A"].width = 22
     info.column_dimensions["C"].width = 90
+
+    # sheet 3 (yang terlihat): daftar nama & NPSN dari data-penerima-banpem-kemenag, untuk dicari lalu disalin
+    data = wb.create_sheet("Data Madrasah")
+    data.append(["nama_mi", "npsn_mi"])
+    for c in data[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = head_fill
+    for r in sorted((madrasah or {}).values(), key=lambda r: r["nama"].lower()):
+        data.append([r["nama"], r.get("npsn", "")])
+    if not madrasah:
+        data.append(["File data-penerima-banpem-kemenag belum ditemukan di aplikasi."])
+    data.column_dimensions["A"].width = 55
+    data.column_dimensions["B"].width = 16
+    data.freeze_panes = "A2"
+    data.auto_filter.ref = f"A1:B{data.max_row}"
 
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
 
 
-def parse_upload(file, default_perusahaan: str = "") -> tuple[list[tuple[int, str, dict]], list[dict]]:
+def _rapikan(nama: str) -> str:
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", nama.lower()).split())
+
+
+def cocokkan_madrasah(npsn: str, nama: str, madrasah: dict) -> tuple[dict | None, str]:
+    """-> (data madrasah atau None, pesan bila NPSN ada di data tetapi namanya berbeda)."""
+    sama = [r for r in madrasah.values() if npsn and r.get("npsn") == npsn]
+    if not sama:
+        return None, ""
+    for r in sama:
+        if _rapikan(r["nama"]) == _rapikan(nama):
+            return r, ""
+    return None, f"NPSN {npsn} di data madrasah adalah '{sama[0]['nama']}', bukan '{nama}'"
+
+
+def parse_upload(file, default_perusahaan: str = "", madrasah: dict | None = None) -> tuple[list[tuple[int, str, dict]], list[dict]]:
     """Baca Excel -> ([(no_baris_excel, perusahaan, input)], [error]).
 
     error = {"baris": n, "masalah": "..."}
@@ -172,6 +201,13 @@ def parse_upload(file, default_perusahaan: str = "") -> tuple[list[tuple[int, st
             nama_p = lookup[nama_p.lower()]
         else:
             masalah.append(f"Perusahaan '{nama_p}' tidak dikenal")
+        inp["npsn_mi"] = re.sub(r"\.0+$", "", inp["npsn_mi"])
+        data, beda = cocokkan_madrasah(inp["npsn_mi"], inp["nama_mi"], madrasah or {})
+        if beda and inp["nama_mi"]:
+            masalah.append(beda)
+        if data:
+            inp["alamat_mi"] = inp["alamat_mi"] or data.get("alamat", "")
+            inp["kota_mi"] = inp["kota_mi"] or data.get("kota", "")
         if not inp["nama_mi"]:
             masalah.append("nama_mi kosong")
 
@@ -184,19 +220,18 @@ def parse_upload(file, default_perusahaan: str = "") -> tuple[list[tuple[int, st
                 inp["waktu_pengerjaan"] = teks_hari(int(mh.group(1)))
             else:
                 masalah.append(f"waktu_pengerjaan harus angka hari ≥ 1, mis. 7 ({inp['waktu_pengerjaan']})")
-        if not inp["waktu_penyelesaian"]:
-            masalah.append("waktu_penyelesaian kosong")
-
-        # semua tanggal: dibaca hari/bulan/tahun lalu diseragamkan jadi dd/mm/yyyy
+        # semua tanggal (termasuk tanggal_sp, opsional) cukup angka tanggal; diseragamkan jadi dd/mm/yyyy
         for k in KOLOM_TANGGAL:
             if not inp[k]:
-                if k == "tanggal_sp":
-                    masalah.append("tanggal_sp kosong")
+                # tanggal_sp opsional: tidak lagi dianggap error bila kosong
+                # if k == "tanggal_sp":
+                #     masalah.append("tanggal_sp kosong")
                 continue
             try:
-                inp[k] = parse_tanggal(inp[k]).strftime("%d/%m/%Y")
+                d = ol.tanggal_dari_isian(inp[k])
+                inp[k] = d.strftime("%d/%m/%Y")
             except ValueError:
-                masalah.append(f"{k} tidak valid ({inp[k]}); gunakan tanggal/bulan/tahun, mis. 11/12/2026")
+                masalah.append(f"{k} tidak valid ({inp[k]}); isi angka 1-31")
         try:
             q = int(float(inp["qty_paket"]))
             if q < 1:

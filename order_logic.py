@@ -24,9 +24,15 @@ COLUMNS = [
     "npsn_mi", "npwp_mi", "tanggal_shp", "tanggal_invoice", "tanggal_bayar",
     "nama_bank_va", "nomor_va", "batas_waktu_bayar", "metode_pengiriman", "catatan_pesanan",
     "ongkir", "kena_ppn", "tarif_pph22",
+    "tanggal_kirim", "tanggal_bast", "tanggal_bap",
 ]
 
-INPUT_WAJIB = {"nama_mi": "Nama Madrasah Ibtidaiyah"}
+# Sebelumnya: INPUT_WAJIB = {"nama_mi": "Nama Madrasah Ibtidaiyah", "tanggal_sp": "Tanggal SP",
+# Tanggal SP sekarang opsional (sama seperti tanggal lain), jadi tidak lagi masuk daftar wajib.
+INPUT_WAJIB = {"nama_mi": "Nama Madrasah Ibtidaiyah",
+               "waktu_pengerjaan": "Waktu pengerjaan"}
+BULAN_DEFAULT, TAHUN_DEFAULT = 12, 2026  # bulan & tahun untuk semua tanggal (termasuk Tanggal SP)
+TITIK_HARI, TITIK_TGL = "." * 30, "." * 8  # ruang tulis tangan
 TITIK = "................"  # dicetak bila tanggal SP / waktu dikosongkan
 
 TARIF_PPH22_DEFAULT = 1.5
@@ -119,6 +125,14 @@ def _angka(v, default: float) -> float:
 
 
 # --------------------------------------------------------------------------- #
+def tanggal_dari_isian(nilai) -> date:
+    """Angka 1-31 -> tanggal itu di Desember 2026. Tanggal lengkap (data lama) dibaca apa adanya."""
+    teks = str(nilai).strip()
+    if re.fullmatch(r"\d{1,2}([.,]0+)?", teks):
+        return date(TAHUN_DEFAULT, BULAN_DEFAULT, int(re.split(r"[.,]", teks)[0]))
+    return parse_tanggal(nilai)
+
+
 def validasi_input(inp: dict) -> list[str]:
     err = []
     for k, label in INPUT_WAJIB.items():
@@ -129,11 +143,12 @@ def validasi_input(inp: dict) -> list[str]:
             err.append("Jumlah paket minimal 1.")
     except (TypeError, ValueError):
         err.append("Jumlah paket harus berupa angka.")
-    for k, label in (("tanggal_sp", "Tanggal SP"), ("tanggal_shp", "Tanggal SHP"), ("tanggal_invoice", "Tanggal invoice"),
-                     ("tanggal_bayar", "Tanggal pembayaran"), ("tanggal_terima", "Tanggal barang diterima")):
+    for k, label in (("tanggal_sp", "Tanggal SP"), ("tanggal_nego", "Tanggal negosiasi"),
+                     ("tanggal_shp", "Tanggal SHP"), ("tanggal_bayar", "Tanggal pembayaran"),
+                     ("tanggal_terima", "Tanggal barang diterima"), ("tanggal_kirim", "Tanggal barang dikirim")):
         if str(inp.get(k) or "").strip():
             try:
-                parse_tanggal(inp[k])
+                tanggal_dari_isian(inp[k])
             except ValueError:
                 err.append(f"{label} tidak valid.")
     return err
@@ -142,7 +157,7 @@ def validasi_input(inp: dict) -> list[str]:
 def _tgl_str(nilai, default: date | None = None) -> str:
     """Nilai tanggal opsional -> teks tanggal Indonesia ('' bila kosong & tanpa default)."""
     if nilai not in (None, "") and str(nilai).strip():
-        return tanggal_indonesia(parse_tanggal(nilai))
+        return tanggal_indonesia(tanggal_dari_isian(nilai))
     return tanggal_indonesia(default) if default else ""
 
 
@@ -150,9 +165,10 @@ def buat_record(inp: dict, perusahaan: str, seq: int, now: datetime | None = Non
     """Bangun satu baris data lengkap (siap disimpan ke Sheets)."""
     company = cc.load_companies()[perusahaan]
     ada_tgl_sp = bool(str(inp.get("tanggal_sp") or "").strip())
-    # tgl_sp tetap dibutuhkan untuk nomor dokumen (bulan & tahun): bila kosong pakai hari ini
-    tgl_sp = parse_tanggal(inp["tanggal_sp"]) if ada_tgl_sp else (now or datetime.now()).date()
-    tgl_terima = parse_tanggal(inp["tanggal_terima"]) if str(inp.get("tanggal_terima") or "").strip() else tgl_sp
+    # tgl_sp tetap dibutuhkan untuk nomor dokumen (bulan & tahun): bila kosong pakai Desember 2026
+    # Sebelumnya: tgl_sp = tanggal_dari_isian(inp["tanggal_sp"]) if ada_tgl_sp else (now or datetime.now()).date()
+    tgl_sp = (tanggal_dari_isian(inp["tanggal_sp"]) if ada_tgl_sp
+              else date(TAHUN_DEFAULT, BULAN_DEFAULT, 1))
     qty = int(inp["qty_paket"])
     harga = parse_ribuan(inp.get("harga_satuan") or cc.HARGA_SATUAN_DEFAULT)
     total = qty * harga
@@ -160,7 +176,7 @@ def buat_record(inp: dict, perusahaan: str, seq: int, now: datetime | None = Non
     nego = str(inp.get("tanggal_nego") or "").strip()
     if nego:
         try:
-            nego = tanggal_indonesia(parse_tanggal(nego))
+            nego = tanggal_indonesia(tanggal_dari_isian(nego))
         except ValueError:
             pass
     s = lambda k: str(inp.get(k) or "").strip()
@@ -190,11 +206,11 @@ def buat_record(inp: dict, perusahaan: str, seq: int, now: datetime | None = Non
         "alamat_mi": s("alamat_mi"),
         "telp_mi": s("telp_mi"),
         "kota_mi": s("kota_mi"),
-        "tanggal_terima": tanggal_indonesia(tgl_terima),
+        "tanggal_terima": _tgl_str(inp.get("tanggal_terima")),
         "npsn_mi": s("npsn_mi"),
         "npwp_mi": s("npwp_mi"),
-        "tanggal_shp": _tgl_str(inp.get("tanggal_shp"), tgl_terima),
-        "tanggal_invoice": _tgl_str(inp.get("tanggal_invoice"), tgl_terima),
+        "tanggal_shp": _tgl_str(inp.get("tanggal_shp")),
+        "tanggal_invoice": _tgl_str(inp.get("tanggal_invoice")),
         "tanggal_bayar": _tgl_str(inp.get("tanggal_bayar")),
         "nama_bank_va": s("nama_bank_va"),
         "nomor_va": s("nomor_va"),
@@ -204,6 +220,9 @@ def buat_record(inp: dict, perusahaan: str, seq: int, now: datetime | None = Non
         "ongkir": format_ribuan(parse_ribuan(inp.get("ongkir") or 0)),
         "kena_ppn": "Ya" if _ya(inp.get("kena_ppn")) else "Tidak",
         "tarif_pph22": f"{tarif:g}",
+        "tanggal_kirim": _tgl_str(inp.get("tanggal_kirim")),
+        "tanggal_bast": _tgl_str(inp.get("tanggal_bast")),
+        "tanggal_bap": _tgl_str(inp.get("tanggal_bap")),
     }
 
 
@@ -216,6 +235,31 @@ def _rp2(n) -> str:
     return format_rupiah_desimal(n)
 
 
+def _nama_tempat(kota: str) -> str:
+    """'Kab. Sidoarjo' / 'Kota Surabaya' -> 'Sidoarjo' / 'Surabaya'."""
+    return re.sub(r"^(kabupaten|kab\.?|kota\s+adm(\.|inistrasi)?|kota)(\s+|(?<=\.))", "", kota.strip(), flags=re.I)
+
+
+def _tags_tanggal(g) -> dict:
+    """Semua tanggal selain SP: bulan & tahun otomatis, tanggalnya titik-titik bila tidak diisi."""
+    bulan, tahun = BULAN_ID[BULAN_DEFAULT], str(TAHUN_DEFAULT)
+    kosong = f"{TITIK_TGL} {bulan} {tahun}"
+    tempat = _nama_tempat(g("kota_mi")) or TITIK
+    out = {"tanggal_inv_num": f"........./{BULAN_DEFAULT:02d}/{tahun}"}
+    for x, kolom in (("bast", "tanggal_terima"), ("bap", "tanggal_kirim"), ("shp", "tanggal_shp")):
+        d = parse_tanggal(g(kolom)) if g(kolom) else None
+        out.update({
+            f"hari_{x}": hari_indonesia(d) if d else TITIK_HARI,
+            f"tgl_{x}_dd": f"{d.day:02d}" if d else TITIK_TGL,
+            f"bulan_{x}": BULAN_ID[d.month] if d else bulan,
+            f"tahun_{x}": str(d.year) if d else tahun,
+            f"tempat_tanggal_{x}": f"{tempat}, {kosong}",
+        })
+    for tag, kolom in (("tanggal_terima_num", "tanggal_terima"), ("tanggal_kirim_num", "tanggal_kirim")):
+        out[tag] = tanggal_indonesia(parse_tanggal(g(kolom))) if g(kolom) else kosong
+    return out
+
+
 def build_context(record: dict) -> dict:
     """Record (dari form / Sheets) -> context lengkap untuk docxtpl. Tahan terhadap data lama (kolom kosong)."""
     company = cc.load_companies().get(record.get("perusahaan"), {})
@@ -223,9 +267,6 @@ def build_context(record: dict) -> dict:
 
     ada_tgl_sp = bool(g("tanggal_sp"))
     tgl_sp = parse_tanggal(g("tanggal_sp") or g("timestamp")[:10] or date.today())
-    tgl_terima = parse_tanggal(g("tanggal_terima") or tgl_sp)
-    tgl_shp = parse_tanggal(g("tanggal_shp") or tgl_terima)
-    tgl_inv = parse_tanggal(g("tanggal_invoice") or tgl_terima)
     tgl_bayar = parse_tanggal(g("tanggal_bayar")) if g("tanggal_bayar") else None
     kota = g("kota_mi")
     kode = company.get("kode_nomor") or cc.KODE_NOMOR_DEFAULT
@@ -262,24 +303,11 @@ def build_context(record: dict) -> dict:
         "no_bap": g("no_bap") or nomor_dokumen("BAP", seq, tgl_sp, kode),
         "no_inv": g("no_inv") or nomor_dokumen("INV", seq, tgl_sp, kode),
         "no_kui": g("no_kui") or nomor_dokumen("KUI", seq, tgl_sp, kode),
-        # BAST
-        "hari_terima": hari_indonesia(tgl_terima),
-        "tgl_terima_dd": f"{tgl_terima.day:02d}",
-        "bulan_terima": BULAN_ID[tgl_terima.month],
-        "tahun_terima": str(tgl_terima.year),
+        # SP (tanggal pemesanan)
         "tanggal_pesan_num": tgl_sp.strftime("%d/%m/%Y"),
-        "tanggal_terima_num": tgl_terima.strftime("%d/%m/%Y"),
-        "tempat_tanggal_bast": f"{kota}, {tanggal_indonesia(tgl_terima)}" if kota else tanggal_indonesia(tgl_terima),
-        # SHP
-        "hari_shp": hari_indonesia(tgl_shp),
-        "tgl_shp_dd": f"{tgl_shp.day:02d}",
-        "bulan_shp": BULAN_ID[tgl_shp.month],
-        "tahun_shp": str(tgl_shp.year),
         "tanggal_sp_hari": f"{hari_indonesia(tgl_sp)}, {tanggal_indonesia(tgl_sp)}",
         "tahun_sp": str(tgl_sp.year),
-        "tempat_tanggal_shp": f"{kota}, {tanggal_indonesia(tgl_shp)}" if kota else tanggal_indonesia(tgl_shp),
-        # Invoice
-        "tanggal_inv_num": tgl_inv.strftime("%d/%m/%Y"),
+        **_tags_tanggal(g),
         "npsn_mi": g("npsn_mi", "-"),
         "npwp_mi": g("npwp_mi", "-"),
         "nama_bank_va": g("nama_bank_va", "-"),
@@ -304,13 +332,16 @@ def build_context(record: dict) -> dict:
         "grand_total": _rp2(grand),
         "grand_terbilang": terbilang_rupiah(grand),
         # Kuitansi
-        "tanggal_bayar_num": tgl_bayar.strftime("%d/%m/%Y") if lunas else "-",
+        "tanggal_bayar_num": tgl_bayar.strftime("%d/%m/%Y") if lunas else f"{TITIK_TGL} {BULAN_ID[BULAN_DEFAULT]} {TAHUN_DEFAULT}",
         "status_bayar": "TERVERIFIKASI / LUNAS" if lunas else "MENUNGGU PEMBAYARAN",
         "badge_status": RichText("TERVERIFIKASI / LUNAS" if lunas else "MENUNGGU PEMBAYARAN",
                                  bold=True, color="16A34A" if lunas else "F54601"),
     })
     if not ada_tgl_sp:
-        ctx.update(tanggal_sp=TITIK, tanggal_sp_hari=TITIK, tahun_sp=TITIK, tanggal_pesan_num=TITIK)
+        # Sebelumnya: ctx.update(tanggal_sp=TITIK, tanggal_sp_hari=TITIK, tahun_sp=TITIK, tanggal_pesan_num=TITIK)
+        kosong_sp = f"{TITIK_TGL} {BULAN_ID[BULAN_DEFAULT]} {TAHUN_DEFAULT}"  # sama seperti tanggal opsional lain
+        ctx.update(tanggal_sp=kosong_sp, tanggal_sp_hari=kosong_sp, tahun_sp=str(TAHUN_DEFAULT),
+                   tanggal_pesan_num=kosong_sp)
     for k in ("waktu_pengerjaan", "waktu_penyelesaian"):
         if not str(ctx.get(k, "")).strip():
             ctx[k] = TITIK

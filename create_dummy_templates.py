@@ -273,7 +273,6 @@ def build_sp(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
 
     merged = t.rows[2].cells[0].merge(t.rows[2].cells[1])
     wr.p(merged, "WAKTU PENGERJAAN PESANAN : {{ waktu_pengerjaan }}", reuse=True)
-    wr.p(merged, "WAKTU PENYELESAIAN PESANAN : {{ waktu_penyelesaian }}", sb=2)
 
     wr.p(doc, "", size=4)
 
@@ -353,7 +352,7 @@ def build_bast(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     wr.p(doc, "NO: {{ no_bast }}", align=CENTER, sa=8)
 
     wr.p(doc, [("Pada hari ini, ", False),
-               ("{{ hari_terima }} tanggal {{ tgl_terima_dd }} bulan {{ bulan_terima }} tahun {{ tahun_terima }}", True),
+               ("{{ hari_bast }} tanggal {{ tgl_bast_dd }} bulan {{ bulan_bast }} tahun {{ tahun_bast }}", True),
                (", sesuai dengan:", False)], sa=2)
 
     def kv_table(rows, label_ratio=30):
@@ -567,13 +566,13 @@ def build_bap(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     wr.p(doc, [("BERITA ACARA PENGIRIMAN", True)], align=CENTER, size=13)
     wr.p(doc, "NO: {{ no_bap }}", align=CENTER, sa=8)
     wr.p(doc, [("Pada hari ini, ", False),
-               ("{{ hari_terima }} tanggal {{ tgl_terima_dd }} bulan {{ bulan_terima }} tahun {{ tahun_terima }}", True),
+               ("{{ hari_bap }} tanggal {{ tgl_bap_dd }} bulan {{ bulan_bap }} tahun {{ tahun_bap }}", True),
                (", sesuai dengan:", False)], sa=2)
     _kv(doc, wr, W, [
         ("Nomor Surat Pesanan", "{{ no_sp }}"),
         ("Nama Pekerjaan", cc.NAMA_PAKET),
         ("Tanggal Pemesanan", "{{ tanggal_pesan_num }}"),
-        ("Tanggal Pengiriman", "{{ tanggal_terima_num }}"),
+        ("Tanggal Pengiriman", "{{ tanggal_kirim_num }}"),
         ("Metode Pengiriman", "{{ metode_pengiriman }}"),
     ], label_ratio=32, bold_value=True)
 
@@ -628,7 +627,7 @@ def build_bap(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
     _sign_block(doc, wr, W, [
         ("PIHAK PERTAMA", "{{ nama_direktur }}", ["{{ jabatan_direktur }}"]),
         ("PIHAK KEDUA", "{{ nama_kepala_mi }}", ["NIP. {{ nip_kepala_mi }}"]),
-    ], tempat_tanggal="{{ tempat_tanggal_bast }}")
+    ], tempat_tanggal="{{ tempat_tanggal_bap }}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out_path))
 
@@ -769,7 +768,7 @@ def build_kui(kop_path: Path, out_path: Path, m: dict, sz: float = 10) -> None:
 
 BUILDERS = {"SP": build_sp, "SHP": build_shp, "BAST": build_bast, "BAP": build_bap, "INV": build_inv, "KUI": build_kui}
 MAX_HALAMAN = {"SP": 1, "SHP": 1, "BAST": 2, "BAP": 1, "INV": 1, "KUI": 1}
-BUILD_VERSION = "3-banper-8"  # naikkan bila tata letak template berubah -> template otomatis dibangun ulang (dengan backup)
+BUILD_VERSION = "3-banper-10"  # naikkan bila tata letak template berubah -> template otomatis dibangun ulang (dengan backup)
 
 
 # --------------------------------------------------------------------------- #
