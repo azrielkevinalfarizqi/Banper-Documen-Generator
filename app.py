@@ -208,10 +208,18 @@ def kode_perusahaan(nama: str) -> str:
     return singkatan_perusahaan(c.get("nama_resmi") or nama) or str(cc.KODE_NOMOR_DEFAULT).strip().upper()
 
 
+def harga_default(perusahaan: str) -> int:
+    """Harga satuan bawaan untuk perusahaan ini (lihat HARGA_KHUSUS di config_companies.py)."""
+    return cc.harga_satuan_untuk(perusahaan, COMPANIES.get(perusahaan, {}).get("nama_resmi", ""))
+
+
 def buat_record(inp: dict, perusahaan: str, seq: int) -> dict:
     """ol.buat_record + (1) rekening tujuan diambil dari data perusahaan, bukan isian pesanan,
     (2) segmen kode pada semua nomor dokumen = kode perusahaan yang dipilih."""
     c = COMPANIES.get(perusahaan, {})
+    # Harga bawaan menyesuaikan perusahaan; harga yang sengaja diisi lain tidak ditimpa
+    if inp.get("harga_satuan") in ("", None, cc.HARGA_SATUAN_DEFAULT):  # "" = baris batch Excel
+        inp = {**inp, "harga_satuan": harga_default(perusahaan)}
     bank, rekening = str(c.get("bank", "")).strip(), str(c.get("no_rekening", "")).strip()
     if bank or rekening:
         inp = {**inp, "nama_bank_va": bank, "nomor_va": rekening}
@@ -1323,7 +1331,7 @@ with st.container(key="nav"):
     else:  # Streamlit lama
         pilihan = st.radio("Menu", MENU, horizontal=True, key="menu_utama", label_visibility="collapsed")
 menu = pilihan or st.session_state.get("_menu_terakhir", MENU[0])  # None = tombol aktif diklik ulang
-st.session_state["_menu_terakhir"] = menu
+st.session_state["_menuQ_terakhir"] = menu
 
 {
     "Buat Dokumen": halaman_form,

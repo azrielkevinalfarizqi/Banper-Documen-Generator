@@ -24,6 +24,23 @@ KODE_NOMOR_DEFAULT = "SKS"
 # Detail paket (sama untuk semua perusahaan)
 NAMA_PAKET = "Banper Menulis Siswa Kelas I dan II MI"
 HARGA_SATUAN_DEFAULT = 100_000
+
+# Harga satuan khusus per perusahaan. Kunci = potongan nama (huruf kecil) yang dicocokkan
+# ke nama di dropdown atau nama resmi. Perusahaan lain memakai HARGA_SATUAN_DEFAULT.
+HARGA_KHUSUS: dict[str, int] = {
+    "global gemilang": 91_000,
+}
+
+
+def harga_satuan_untuk(nama: str, nama_resmi: str = "") -> int:
+    """Harga satuan bawaan untuk satu perusahaan."""
+    for teks in (nama, nama_resmi):
+        t = str(teks).lower()
+        for kunci, harga in HARGA_KHUSUS.items():
+            if kunci in t:
+                return harga
+    return HARGA_SATUAN_DEFAULT
+
 ITEM_PAKET = [
     "Buku Bergaris Dua (Reguler) - 3 unit",
     "Buku Bergaris Tiga Atau Lima (Buku Halus Besar) - 3 Unit",

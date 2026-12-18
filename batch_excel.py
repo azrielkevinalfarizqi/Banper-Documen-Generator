@@ -133,6 +133,7 @@ def make_template_bytes(nama_perusahaan: list[str], madrasah: dict | None = None
         info.append([nama, "Ya" if wajib else "Tidak", ket])
     info.append([])
     info.append(["Setiap header kolom berisi nama kolom dan contoh pengisiannya. Isi data pesanan mulai baris 2 (tepat di bawah header)."])
+    info.append([f"Harga satuan otomatis Rp {cc.HARGA_SATUAN_DEFAULT:,}".replace(",", ".") + " per paket; perusahaan tertentu (mis. Global Gemilang) memakai harga khusus. Tidak diisi dari Excel."])
     info.append(["Semua kolom tanggal cukup diisi angka tanggalnya (1-31); bulan dan tahun otomatis Desember 2026."])
     info.append(["Header oranye = kolom wajib, biru = opsional. Nomor SP/BAST/BAP dan ID pesanan dibuat otomatis oleh aplikasi."])
     info.column_dimensions["A"].width = 22
@@ -193,7 +194,7 @@ def parse_upload(file, default_perusahaan: str = "", madrasah: dict | None = Non
             continue  # baris kosong
         masalah = []
         inp = {k: str(row.get(k, "")).strip() for k in NAMA_KOLOM + KOLOM_LAMA if k != "perusahaan"}
-        inp["harga_satuan"] = ""  # harga satuan tetap (default dari konfigurasi), tidak bisa diubah dari Excel
+        inp["harga_satuan"] = ""  # harga satuan mengikuti perusahaan (lihat bawah), tidak bisa diubah dari Excel
         nama_p = str(row.get("perusahaan", "")).strip() or default_perusahaan
         if not nama_p:
             masalah.append("perusahaan kosong (pilih dari dropdown)")
@@ -201,6 +202,8 @@ def parse_upload(file, default_perusahaan: str = "", madrasah: dict | None = Non
             nama_p = lookup[nama_p.lower()]
         else:
             masalah.append(f"Perusahaan '{nama_p}' tidak dikenal")
+        if nama_p in companies:  # harga satuan otomatis menurut perusahaan (mis. Global Gemilang 91.000)
+            inp["harga_satuan"] = cc.harga_satuan_untuk(nama_p, companies[nama_p].get("nama_resmi", ""))
         inp["npsn_mi"] = re.sub(r"\.0+$", "", inp["npsn_mi"])
         data, beda = cocokkan_madrasah(inp["npsn_mi"], inp["nama_mi"], madrasah or {})
         if beda and inp["nama_mi"]:

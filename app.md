@@ -208,10 +208,30 @@ def kode_perusahaan(nama: str) -> str:
     return singkatan_perusahaan(c.get("nama_resmi") or nama) or str(cc.KODE_NOMOR_DEFAULT).strip().upper()
 
 
+# Harga satuan khusus per perusahaan (selain itu pakai cc.HARGA_SATUAN_DEFAULT)
+HARGA_KHUSUS = {
+    "global gemilang": 91000,
+}
+
+
+def harga_default(perusahaan: str) -> int:
+    """Harga satuan bawaan untuk perusahaan ini."""
+    c = COMPANIES.get(perusahaan, {})
+    for nama in (perusahaan, c.get("nama_resmi", "")):
+        n = str(nama).lower()
+        for kunci, harga in HARGA_KHUSUS.items():
+            if kunci in n:
+                return harga
+    return cc.HARGA_SATUAN_DEFAULT
+
+
 def buat_record(inp: dict, perusahaan: str, seq: int) -> dict:
     """ol.buat_record + (1) rekening tujuan diambil dari data perusahaan, bukan isian pesanan,
     (2) segmen kode pada semua nomor dokumen = kode perusahaan yang dipilih."""
     c = COMPANIES.get(perusahaan, {})
+    # Harga bawaan menyesuaikan perusahaan; harga yang sengaja diisi lain tidak ditimpa
+    if inp.get("harga_satuan") == cc.HARGA_SATUAN_DEFAULT:
+        inp = {**inp, "harga_satuan": harga_default(perusahaan)}
     bank, rekening = str(c.get("bank", "")).strip(), str(c.get("no_rekening", "")).strip()
     if bank or rekening:
         inp = {**inp, "nama_bank_va": bank, "nomor_va": rekening}
@@ -245,21 +265,10 @@ def build_context(rec: dict) -> dict:
     return ctx
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=30, show_spinner=False)
 def seq_preview() -> int:
-    """Nomor urut berikutnya untuk preview. Di-cache 5 menit agar Sheets tidak dipanggil tiap ketikan;
-    nomor selalu dicek ulang ke database saat tombol Simpan ditekan, jadi aman."""
+    """Nomor urut berikutnya untuk preview (di-cache singkat agar Sheets tidak dipanggil tiap ketikan)."""
     return DB.next_sequence()
-
-
-@st.cache_data(ttl=60, show_spinner="Memuat riwayat…")
-def muat_riwayat():
-    """(DataFrame pesanan, teks pencarian per baris). Dihitung sekali per 60 dtk / sampai di-clear,
-    bukan tiap klik. Panggil muat_riwayat.clear() setelah simpan/hapus."""
-    df = DB.get_all()
-    if df.empty:
-        return df, pd.Series(dtype=str)
-    return df, df.astype(str).agg(" ".join, axis=1).str.lower()
 
 
 # --------------------------------------------------------------------------- #
@@ -291,7 +300,7 @@ def preview_images(record_json: str, jenis: str, sig: tuple = ()) -> list[bytes]
     ctx = build_context(record)
     pdf = de.docx_to_pdf(de.render_docx(cc.template_path(record["perusahaan"], jenis), ctx))
     doc = pymupdf.open(stream=pdf, filetype="pdf")
-    return [p.get_pixmap(dpi=85).tobytes("jpeg", jpg_quality=85) for p in doc]
+    return [p.get_pixmap(dpi=85).tobytes("png") for p in doc]
 
 
 def kartu_perusahaan(nama: str) -> None:
@@ -375,10 +384,6 @@ def segmen(label: str, opsi: list[str], key: str) -> str:
     return v
 
 
-_fragment = getattr(st, "fragment", None) or (lambda f: f)  # st.fragment butuh Streamlit >= 1.37
-
-
-@_fragment  # ganti tab dokumen hanya me-rerun preview, bukan seluruh halaman
 def tampil_preview(rec: dict, key: str, tinggi: int = 640) -> None:
     """Preview satu dokumen (dipilih lewat tombol); dokumen lain baru dirender saat dipilih."""
     pilih = segmen("Dokumen", list(DOK_PREVIEW), key=f"{key}_dok")
@@ -399,14 +404,13 @@ def tampil_preview(rec: dict, key: str, tinggi: int = 640) -> None:
 # --------------------------------------------------------------------------- #
 def proses_konfirmasi(pending: dict) -> None:
     """Simpan + generate. Nomor dicek ulang agar tidak duplikat."""
-    if pending["kind"] == "batch":  # single sudah dicek tepat sebelum fungsi ini dipanggil
-        seq_sekarang = DB.next_sequence()
-        if seq_sekarang != pending["seq_awal"]:
-            # ada pesanan baru dari user lain -> nomor berubah, minta periksa lagi
-            seq_preview.clear()
-            st.session_state["peringatan"] = ("Nomor diperbarui karena ada pesanan baru yang tersimpan. "
-                                              "Periksa nomor pada preview, lalu simpan lagi.")
-            st.rerun()
+    seq_sekarang = DB.next_sequence()
+    if seq_sekarang != pending["seq_awal"]:
+        # ada pesanan baru dari user lain -> nomor berubah, minta periksa lagi
+        seq_preview.clear()
+        st.session_state["peringatan"] = ("Nomor diperbarui karena ada pesanan baru yang tersimpan. "
+                                          "Periksa nomor pada preview, lalu simpan lagi.")
+        st.rerun()
 
     records = pending["records"]
     hasil_files: dict[str, bytes] = {}
@@ -434,7 +438,6 @@ def proses_konfirmasi(pending: dict) -> None:
         return
     bar.empty()
     seq_preview.clear()
-    muat_riwayat.clear()
     st.session_state["hasil"] = {"records": records, "files": hasil_files}
     st.rerun()
 
@@ -462,7 +465,7 @@ def panel_hasil() -> None:
     st.write("")
     if st.button("Buat pesanan baru"):
         st.session_state.pop("hasil", None)
-        for k in [k for k in st.session_state if str(k).startswith("f_") or k == "nama_terpilih"]:  # kosongkan isian form
+        for k in [k for k in st.session_state if str(k).startswith("f_")]:  # kosongkan isian form
             del st.session_state[k]
         st.rerun()
 
@@ -783,7 +786,7 @@ def gabung_alamat(*bagian: str) -> str:
     return ", ".join(hasil)
 
 
-@st.cache_resource(show_spinner="Memuat data madrasah…")  # objek dipakai bersama, tidak disalin tiap rerun: JANGAN dimutasi
+@st.cache_data(show_spinner="Memuat data madrasah…")
 def muat_madrasah(path_str: str, mtime: float) -> dict[str, dict]:
     """{label dropdown: {nama, alamat}}. `mtime` hanya agar cache diperbarui saat file diganti."""
     p = Path(path_str)
@@ -821,61 +824,26 @@ if _FILE_MI:
     except Exception as exc:
         MADRASAH_ERR = str(exc)
 
-_MT_MI = _FILE_MI.stat().st_mtime if _FILE_MI else 0.0  # penanda perubahan file madrasah (untuk key cache)
-
-
-@st.cache_resource(show_spinner=False)
-def indeks_madrasah(path_str: str, mtime: float):
-    """(daftar [(label huruf kecil, label)], {npsn: label}) dihitung sekali, bukan tiap rerun."""
-    data = muat_madrasah(path_str, mtime)
-    by_npsn: dict[str, str] = {}
-    for lbl, r in data.items():
-        if r.get("npsn"):
-            by_npsn.setdefault(r["npsn"], lbl)
-    return [(lbl.lower(), lbl) for lbl in data], by_npsn
-
-
-CARI: list[tuple[str, str]] = []
-BY_NPSN: dict[str, str] = {}
-if MADRASAH:
-    CARI, BY_NPSN = indeks_madrasah(str(_FILE_MI), _MT_MI)
-MAKS_HASIL_CARI = 50
-
-
-@st.cache_data(show_spinner="Menyiapkan template Excel…")
-def template_batch_bytes(perusahaan: tuple, mtime_madrasah: float) -> bytes:
-    """Template Excel batch dibuat sekali; dibuat ulang hanya bila daftar perusahaan / file madrasah berubah."""
-    return batch_excel.make_template_bytes(list(perusahaan), MADRASAH)
-
-
-@st.cache_data(show_spinner="Membaca file Excel…", max_entries=8)
-def parse_upload_cached(data: bytes, nama_file: str, default: str, perusahaan: tuple, mtime_madrasah: float):
-    """batch_excel.parse_upload di-cache menurut isi file, supaya tidak diparse ulang tiap rerun."""
-    buf = io.BytesIO(data)
-    buf.name = nama_file
-    return batch_excel.parse_upload(buf, default, MADRASAH)
-
 
 def isi_alamat_madrasah() -> None:
-    """Callback dropdown hasil pencarian: isi nama, alamat, NPSN, dan Kota/Kab. dari madrasah yang dipilih."""
+    """Callback dropdown: isi alamat, NPSN, dan Kota/Kab. dari data madrasah yang dipilih."""
     rec = MADRASAH.get(st.session_state.get("f_madrasah"))
     if rec:
-        st.session_state["nama_terpilih"] = rec["nama"]
         st.session_state["f_alamat_mi"] = rec["alamat"]
         st.session_state["f_npsn_mi"] = rec.get("npsn", "")
         st.session_state["f_kota_mi"] = rec.get("kota", "")
 
 
 def isi_dari_npsn() -> None:
-    """Callback NPSN: isi nama, alamat, dan Kota/Kab. (pencarian lewat indeks, O(1))."""
+    """Callback NPSN: isi nama, alamat, dan Kota/Kab. dari data madrasah."""
     npsn = str(st.session_state.get("f_npsn_mi", "")).strip()
-    label = BY_NPSN.get(npsn) if npsn else None
-    if label:
-        rec = MADRASAH[label]
-        st.session_state["nama_terpilih"] = rec["nama"]
-        st.session_state["f_nama_mi"] = rec["nama"]
-        st.session_state["f_alamat_mi"] = rec["alamat"]
-        st.session_state["f_kota_mi"] = rec.get("kota", "")
+    for label, rec in MADRASAH.items():
+        if npsn and rec.get("npsn") == npsn:
+            st.session_state["f_madrasah"] = label
+            st.session_state["f_nama_mi"] = rec["nama"]
+            st.session_state["f_alamat_mi"] = rec["alamat"]
+            st.session_state["f_kota_mi"] = rec.get("kota", "")
+            return
 
 
 def input_nama_madrasah() -> str:
@@ -888,26 +856,15 @@ def input_nama_madrasah() -> str:
             st.caption(f"File {FILE_MADRASAH}.xlsx belum ditemukan, jadi nama diisi manual. "
                        "Simpan file itu di folder aplikasi agar nama madrasah muncul sebagai dropdown.")
         return st.text_input(label, key="f_nama_mi", placeholder=manual_ph)
-    if st.checkbox("Madrasah tidak ada di daftar (isi manual)", key="f_manual"):
+    if not _BISA_KETIK_BARU and st.checkbox("Madrasah tidak ada di daftar (isi manual)", key="f_manual"):
         return st.text_input(label, key="f_nama_mi", placeholder=manual_ph)
-
-    # Pencarian di Python: browser tidak lagi menerima ribuan opsi tiap rerun.
-    q = st.text_input("Cari madrasah (nama, kecamatan, atau NPSN)", key="f_cari",
-                      placeholder="ketik minimal 3 huruf, lalu tekan Enter").strip().lower()
-    cocok = [lbl for low, lbl in CARI if q in low] if len(q) >= 3 else []
-    hasil = cocok[:MAKS_HASIL_CARI]
-    if q and len(q) < 3:
-        st.caption("Ketik minimal 3 huruf.")
-    elif len(q) >= 3 and not cocok:
-        st.caption("Tidak ada madrasah yang cocok. Coba kata kunci lain, atau centang isi manual.")
-    elif len(cocok) > len(hasil):
-        st.caption(f"Menampilkan {len(hasil)} dari {len(cocok)} hasil. Persempit kata kunci untuk hasil lebih tepat.")
-    st.selectbox(label, hasil, index=None, key="f_madrasah", on_change=isi_alamat_madrasah,
-                 placeholder="Pilih dari hasil pencarian" if hasil else "Cari dulu pada kolom di atas")
-    terpilih = st.session_state.get("nama_terpilih", "")
-    if terpilih:
-        st.caption(f"Terpilih: **{terpilih}**")
-    return terpilih
+    opsi = dict(options=list(MADRASAH), index=None, key="f_madrasah", on_change=isi_alamat_madrasah,
+                placeholder="Ketik nama madrasah untuk mencari")
+    if _BISA_KETIK_BARU:
+        opsi["accept_new_options"] = True
+    pilih = st.selectbox(label, **opsi)
+    rec = MADRASAH.get(pilih)
+    return rec["nama"] if rec else (pilih or "")
 
 
 # --------------------------------------------------------------------------- #
@@ -1078,7 +1035,7 @@ def halaman_batch() -> None:
     ok, errors, lewati = [], [], True
     with kiri:
         with st.expander("Template dan Perusahaan", expanded=True):
-            st.download_button("Unduh template Excel", template_batch_bytes(tuple(COMPANIES), _MT_MI),
+            st.download_button("Unduh template Excel", batch_excel.make_template_bytes(list(COMPANIES), MADRASAH),
                                file_name="template_batch_pesanan.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                width="stretch")
@@ -1090,7 +1047,7 @@ def halaman_batch() -> None:
             st.session_state.pop("pending", None)
         else:
             try:
-                ok, errors = parse_upload_cached(up.getvalue(), up.name, default, tuple(COMPANIES), _MT_MI)
+                ok, errors = batch_excel.parse_upload(up, default, MADRASAH)
             except Exception as exc:
                 st.error(f"File tidak dapat dibaca: {exc}")
                 ok, errors = [], []
@@ -1113,7 +1070,7 @@ def halaman_batch() -> None:
             st.error(f"Database belum terhubung: {DB_ERROR}")
             return
 
-        seq = seq_preview()  # cache; proses_konfirmasi mengecek ulang ke database saat simpan
+        seq = DB.next_sequence()
         inputs = [(p, inp) for _, p, inp in ok]
         records = [buat_record(inp, p, seq + i) for i, (p, inp) in enumerate(inputs)]
         pending = {"kind": "batch", "seq_awal": seq, "inputs": inputs, "records": records}
@@ -1155,7 +1112,6 @@ def hapus_riwayat(r) -> None:
     pesanan terakhir, nomornya kosong lagi dan dipakai pesanan berikutnya."""
     DB.delete_order(str(r["id_pesanan"]), str(r["timestamp"]))
     seq_preview.clear()  # preview nomor langsung memakai urutan terbaru
-    muat_riwayat.clear()
 
 
 def migrasi_riwayat_lama() -> None:
@@ -1169,7 +1125,6 @@ def migrasi_riwayat_lama() -> None:
             DB.delete_order(id_, ts or None)
         FILE_RIWAYAT_LAMA.rename(FILE_RIWAYAT_LAMA.with_suffix(".json.bak"))
         seq_preview.clear()
-        muat_riwayat.clear()
     except Exception as exc:
         st.warning(f"Pesanan yang dulu disembunyikan belum bisa dihapus permanen: {exc}")
 
@@ -1185,21 +1140,19 @@ def halaman_riwayat() -> None:
     filter_p = c2.multiselect("Perusahaan", list(COMPANIES))
     c3.write("")
     if c3.button("Muat ulang", width="stretch"):
-        muat_riwayat.clear()
         st.rerun()
 
     migrasi_riwayat_lama()
-    df, teks = muat_riwayat()
+    df = DB.get_all()
     if df.empty:
         st.info("Belum ada pesanan tersimpan.")
         return
-    df, teks = df.iloc[::-1], teks.iloc[::-1]  # terbaru di atas
-    mask = pd.Series(True, index=df.index)
+    df = df.iloc[::-1].reset_index(drop=True)  # terbaru di atas
     if filter_p:
-        mask &= df["perusahaan"].isin(filter_p)
+        df = df[df["perusahaan"].isin(filter_p)]
     if cari.strip():
-        mask &= teks.str.contains(cari.strip().lower(), regex=False, na=False)
-    df = df[mask].reset_index(drop=True)
+        q = cari.strip().lower()
+        df = df[df.apply(lambda r: q in " ".join(map(str, r.values)).lower(), axis=1)]
     st.caption(f"{len(df)} pesanan • sumber data: {DB.mode}")
     tampil = ["timestamp", "id_pesanan", "perusahaan", "nama_mi", "tanggal_sp", "qty_paket", "total_harga", "no_sp"]
     ev = st.dataframe(df[tampil], hide_index=True, width="stretch", on_select="rerun",
@@ -1390,7 +1343,7 @@ with st.container(key="nav"):
     else:  # Streamlit lama
         pilihan = st.radio("Menu", MENU, horizontal=True, key="menu_utama", label_visibility="collapsed")
 menu = pilihan or st.session_state.get("_menu_terakhir", MENU[0])  # None = tombol aktif diklik ulang
-st.session_state["_menu_terakhir"] = menu
+st.session_state["_menuQ_terakhir"] = menu
 
 {
     "Buat Dokumen": halaman_form,
